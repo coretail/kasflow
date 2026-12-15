@@ -2,6 +2,7 @@
 import { expect, it } from "vitest";
 import { reportPeriod } from "./calendar";
 import {
+  accountBalance,
   actualBalances,
   cashFlowBuckets,
   periodCashFlow,
@@ -130,6 +131,74 @@ it("keeps negative balances, skips future cash in actual balances and rejects in
       date,
     ),
   ).toThrow(RangeError);
+});
+
+it("computes boundary balances independently of transaction read order", () => {
+  const expense = event("expense", 1);
+  const income = event("income", 1);
+  for (const rows of [
+    [expense, income],
+    [income, expense],
+  ]) {
+    const atMax = { ...source, openingBalance: Number.MAX_SAFE_INTEGER };
+    const atMin = { ...source, openingBalance: Number.MIN_SAFE_INTEGER };
+    expect(actualBalances([atMax], rows, date).total).toBe(
+      Number.MAX_SAFE_INTEGER,
+    );
+    expect(actualBalances([atMin], rows, date).total).toBe(
+      Number.MIN_SAFE_INTEGER,
+    );
+    expect(accountBalance(atMax, rows, date)).toBe(Number.MAX_SAFE_INTEGER);
+    expect(accountBalance(atMin, rows, date)).toBe(Number.MIN_SAFE_INTEGER);
+  }
+});
+
+it("rejects only final amounts outside the safe range, per account and combined", () => {
+  const atMax = { ...source, openingBalance: Number.MAX_SAFE_INTEGER };
+  const atMin = { ...source, openingBalance: Number.MIN_SAFE_INTEGER };
+  expect(() => actualBalances([atMax], [event("income", 1)], date)).toThrow(
+    RangeError,
+  );
+  expect(() => actualBalances([atMin], [event("expense", 1)], date)).toThrow(
+    RangeError,
+  );
+  expect(() =>
+    actualBalances([atMax, { ...target, openingBalance: 1 }], [], date),
+  ).toThrow(RangeError);
+  // Combined total is also accumulated at full precision: the order of the
+  // per-account balances must not matter when they cancel out.
+  const cancelling = [
+    atMax,
+    { ...target, openingBalance: Number.MAX_SAFE_INTEGER },
+    {
+      id: "synthetic-c",
+      openingDate: "2026-12-01",
+      openingBalance: Number.MIN_SAFE_INTEGER,
+    },
+  ];
+  expect(actualBalances(cancelling, [], date).total).toBe(
+    Number.MAX_SAFE_INTEGER,
+  );
+  expect(() =>
+    periodCashFlow(
+      [event("income", Number.MAX_SAFE_INTEGER), event("income", 1)],
+      december,
+    ),
+  ).toThrow(RangeError);
+});
+
+it("posts a transfer debit beyond the safe range when both final balances fit", () => {
+  const atMax = { ...source, openingBalance: Number.MAX_SAFE_INTEGER };
+  const empty = { ...target, openingBalance: 0 };
+  const transfer = {
+    ...event("transfer", Number.MAX_SAFE_INTEGER),
+    destinationId: target.id,
+    fee: 1,
+  };
+  const balances = actualBalances([atMax, empty], [transfer], date);
+  expect(balances.byAccount.get(source.id)).toBe(-1);
+  expect(balances.byAccount.get(target.id)).toBe(Number.MAX_SAFE_INTEGER);
+  expect(balances.total).toBe(Number.MAX_SAFE_INTEGER - 1);
 });
 
 it("fills empty daily and monthly chart buckets, including a week across years", () => {

@@ -1,6 +1,7 @@
 import {
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type ChangeEvent,
@@ -11,6 +12,10 @@ import type { Profile } from "../accounts/accounts";
 import { useProfile } from "../accounts/profile-context";
 import { asStorageError } from "../data/storage-error";
 import { todayInJakarta } from "../domain/calendar";
+import { formatRupiahInput } from "../domain/money";
+import { useBeforeInputSelection } from "../useBeforeInputSelection";
+import { useCaretRestore } from "../useCaretRestore";
+import { useJakartaToday } from "../useJakartaToday";
 import Nominal from "../Nominal";
 import { usePreferences } from "../preferences/preferences";
 import {
@@ -29,27 +34,6 @@ import ConfirmDialog from "./ConfirmDialog";
 const integerFormat = new Intl.NumberFormat("id-ID", {
   maximumFractionDigits: 0,
 });
-
-function withSeparators(raw: string, selection: number, event: Event) {
-  const input = event as InputEvent;
-  const digitsOnly = /^[0-9.]+$/.test(raw);
-  const modifiesDigits =
-    input.inputType?.startsWith("delete") || /^\d+$/.test(input.data ?? "");
-  const validGrouping = /^(?:\d+|\d{1,3}(?:\.\d{3})+)$/.test(raw);
-  if (!digitsOnly || (!modifiesDigits && !validGrouping))
-    return { text: raw, caret: selection };
-  const amount = Number(raw.replaceAll(".", ""));
-  if (!Number.isSafeInteger(amount)) return { text: raw, caret: selection };
-  const text = integerFormat.format(amount);
-  const digitsBefore = raw.slice(0, selection).replaceAll(".", "").length;
-  let caret = 0;
-  let count = 0;
-  while (caret < text.length && count < digitsBefore) {
-    if (text[caret] !== ".") count++;
-    caret++;
-  }
-  return { text, caret };
-}
 
 export function BalanceChanges({
   impacts,
@@ -133,7 +117,12 @@ export function TransactionForm({
   const allowExit = useRef(false);
   const form = useRef<HTMLFormElement>(null);
   const amountField = useRef<HTMLInputElement>(null);
-  const today = todayInJakarta(new Date());
+  const { attachForm, consumeSelectionBefore } = useBeforeInputSelection(form);
+  const scheduleCaretRestore = useCaretRestore(form, draft);
+  // Reactive reference date for maxima and forecasts. The draft date itself
+  // is user-owned state and is never overwritten when the day rolls over;
+  // save() below still validates against the actual date at commit time.
+  const today = useJakartaToday();
   const dirty = draft !== initial;
   const blocker = useBlocker(
     () => !allowExit.current && (dirty || saving.current),
@@ -148,6 +137,15 @@ export function TransactionForm({
     const frame = requestAnimationFrame(() => amountField.current?.focus());
     return () => cancelAnimationFrame(frame);
   }, [hideAmounts]);
+
+  // Focus the invalid field synchronously with the commit that renders
+  // its error, instead of racing a later frame against subsequent renders.
+  useLayoutEffect(() => {
+    const field = issues?.field;
+    if (!field) return;
+    const control = form.current?.elements.namedItem(field);
+    if (control instanceof HTMLElement) control.focus();
+  }, [issues]);
 
   function change<K extends keyof CashDraft>(field: K, value: CashDraft[K]) {
     operation.current = null;
@@ -168,16 +166,17 @@ export function TransactionForm({
   ) {
     const control = event.currentTarget;
     const { value, selectionStart } = control;
-    const next = withSeparators(
-      value,
-      selectionStart ?? value.length,
-      event.nativeEvent,
-    );
-    change(field, next.text);
-    requestAnimationFrame(() => {
-      if (document.activeElement === control)
-        control.setSelectionRange(next.caret, next.caret);
+    const native = event.nativeEvent;
+    const next = formatRupiahInput({
+      previous: draft[field] ?? "",
+      raw: value,
+      caret: selectionStart ?? value.length,
+      inputType: native instanceof InputEvent ? native.inputType : undefined,
+      data: native instanceof InputEvent ? native.data : null,
+      selectionBefore: consumeSelectionBefore(control),
     });
+    scheduleCaretRestore(field, next.text, next.caret);
+    change(field, next.text);
   }
 
   function getImpact() {
@@ -237,11 +236,6 @@ export function TransactionForm({
       const field =
         failure instanceof CashInputError ? failure.field : undefined;
       setIssues({ text: error.message, field, stale: error.code === "stale" });
-      if (field)
-        requestAnimationFrame(() => {
-          const control = form.current?.elements.namedItem(field);
-          if (control instanceof HTMLElement) control.focus();
-        });
     } finally {
       saving.current = false;
       setPending(false);
@@ -359,7 +353,12 @@ export function TransactionForm({
           transaksi.
         </p>
       ) : (
-        <form ref={form} className="cash-form" onSubmit={submit} noValidate>
+        <form
+          ref={attachForm}
+          className="cash-form"
+          onSubmit={submit}
+          noValidate
+        >
           <fieldset disabled={pending} className="cash-fields">
             <div className="account-field">
               <label htmlFor={`${fieldId}-kind`}>Jenis transaksi</label>
@@ -396,6 +395,7 @@ export function TransactionForm({
                   autoComplete="off"
                   required
                   value={draft.amount}
+                  data-money-input=""
                   onChange={(event) => amountChange("amount", event)}
                 />
               </div>
@@ -502,6 +502,7 @@ export function TransactionForm({
                       autoComplete="off"
                       placeholder="0"
                       value={draft.fee ?? ""}
+                      data-money-input=""
                       onChange={(event) => amountChange("fee", event)}
                     />
                   </div>

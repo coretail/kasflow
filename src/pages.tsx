@@ -3,7 +3,8 @@ import { Link } from "react-router";
 import AccountsPanel from "./accounts/AccountsPanel";
 import { useProfile } from "./accounts/profile-context";
 import Nominal from "./Nominal";
-import { reportPeriod, todayInJakarta } from "./domain/calendar";
+import { reportPeriod } from "./domain/calendar";
+import { useJakartaToday } from "./useJakartaToday";
 import { periodCashFlow } from "./domain/cash-flow";
 import PageTitle from "./PageTitle";
 import { usePreferences, type Theme } from "./preferences/preferences";
@@ -12,6 +13,7 @@ import { CashRows } from "./transactions/TransactionPages";
 export function HomePage() {
   const { state } = useProfile();
   const { hideAmounts } = usePreferences();
+  const today = useJakartaToday();
   const profile = state.status === "ready" ? state.profile : undefined;
   const balance = profile?.settings ? profile.balances.total : null;
   let net: number | null = null;
@@ -19,7 +21,7 @@ export function HomePage() {
     try {
       net = periodCashFlow(
         profile.transactions,
-        reportPeriod("monthly", todayInJakarta(new Date())),
+        reportPeriod("monthly", today),
       ).net;
     } catch (error) {
       if (!(error instanceof RangeError)) throw error;

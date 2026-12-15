@@ -1,6 +1,6 @@
-import { useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router";
 import { todayInJakarta } from "../domain/calendar";
+import { useJakartaToday } from "../useJakartaToday";
 import PageTitle from "../PageTitle";
 import AccountForm from "./AccountForm";
 import { startProfile } from "./accounts";
@@ -8,7 +8,7 @@ import { useProfile } from "./profile-context";
 
 export default function OnboardingPage() {
   const { state, repo } = useProfile();
-  const [today] = useState(() => todayInJakarta(new Date()));
+  const today = useJakartaToday();
   const navigate = useNavigate();
 
   if (state.status === "ready" && state.profile.settings)
@@ -31,7 +31,7 @@ export default function OnboardingPage() {
                 openingDate: today,
                 openingBalance: "0",
               }}
-              today={todayInJakarta(new Date())}
+              today={today}
               dateLabel="Tanggal mulai pembukuan"
               submitLabel="Mulai mencatat"
               onSave={(draft, id) =>

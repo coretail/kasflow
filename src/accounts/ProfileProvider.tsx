@@ -5,6 +5,7 @@ import {
 } from "../data/repository";
 import { readProfile } from "./accounts";
 import { ProfileContext, type ProfileState } from "./profile-context";
+import { useJakartaToday } from "../useJakartaToday";
 
 let sharedRepository: LocalRepository | undefined;
 
@@ -12,16 +13,19 @@ export default function ProfileProvider({ children }: { children: ReactNode }) {
   const [repo] = useState(() => (sharedRepository ??= createLocalRepository()));
   const [state, setState] = useState<ProfileState>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
+  // Re-reading the snapshot with the new Jakarta date after midnight keeps
+  // balances current even though no database row changed.
+  const today = useJakartaToday();
 
   useEffect(
     () =>
       repo.observeSnapshot(
         ["settings", "accounts", "transactions", "categories", "liabilities"],
-        readProfile,
+        (read) => readProfile(read, today),
         (profile) => setState({ status: "ready", profile }),
         (error) => setState({ status: "error", error }),
       ),
-    [repo, attempt],
+    [repo, attempt, today],
   );
 
   return (

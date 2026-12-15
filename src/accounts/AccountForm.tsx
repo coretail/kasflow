@@ -1,6 +1,8 @@
 import { useId, useRef, useState, type FormEvent } from "react";
 import { asStorageError } from "../data/storage-error";
-import { parseRupiah } from "../domain/money";
+import { formatRupiahInput, parseRupiah } from "../domain/money";
+import { useBeforeInputSelection } from "../useBeforeInputSelection";
+import { useCaretRestore } from "../useCaretRestore";
 import Nominal from "../Nominal";
 import { usePreferences } from "../preferences/preferences";
 import { AccountInputError, type AccountDraft } from "./accounts";
@@ -60,6 +62,9 @@ export default function AccountForm({
   const saving = useRef(false);
   const formRef = useRef<HTMLFormElement>(null);
   const confirmRef = useRef<HTMLHeadingElement>(null);
+  const { attachForm, consumeSelectionBefore } =
+    useBeforeInputSelection(formRef);
+  const scheduleCaretRestore = useCaretRestore(formRef, draft);
 
   function change(field: keyof AccountDraft, value: string) {
     currentOperation.current = null;
@@ -105,8 +110,27 @@ export default function AccountForm({
       id: `${prefix}-${field}`,
       name: field,
       value: draft[field],
-      onChange: (event: React.ChangeEvent<HTMLInputElement>) =>
-        change(field, event.target.value),
+      onChange: (event: React.ChangeEvent<HTMLInputElement>) => {
+        if (field !== "openingBalance") {
+          change(field, event.target.value);
+          return;
+        }
+        const control = event.currentTarget;
+        const { value, selectionStart } = control;
+        const native = event.nativeEvent;
+        const next = formatRupiahInput({
+          previous: draft.openingBalance,
+          raw: value,
+          caret: selectionStart ?? value.length,
+          inputType:
+            native instanceof InputEvent ? native.inputType : undefined,
+          data: native instanceof InputEvent ? native.data : null,
+          signed: true,
+          selectionBefore: consumeSelectionBefore(control),
+        });
+        scheduleCaretRestore("openingBalance", next.text, next.caret);
+        change(field, next.text);
+      },
       "aria-invalid": error?.field === field || undefined,
       "aria-describedby":
         error?.field === field ? `${prefix}-error` : undefined,
@@ -125,7 +149,7 @@ export default function AccountForm({
 
   return (
     <form
-      ref={formRef}
+      ref={attachForm}
       onSubmit={(event) => void submit(event)}
       className="account-form"
       noValidate
@@ -172,6 +196,7 @@ export default function AccountForm({
               autoComplete="off"
               spellCheck={false}
               required
+              data-money-input=""
               {...fieldProps("openingBalance")}
             />
             {fieldError("openingBalance")}

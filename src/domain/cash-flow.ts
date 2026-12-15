@@ -9,11 +9,10 @@ import {
   type ReportPeriod,
 } from "./calendar";
 import {
-  addRupiah,
+  bigintRupiah,
   nonnegativeRupiah,
   positiveRupiah,
-  rupiah,
-  sumRupiah,
+  rupiahFromBigInt,
 } from "./money";
 
 const cashGroup = {
@@ -32,6 +31,28 @@ export interface CashTransaction {
   fee: number;
   accountId: string;
   destinationId?: string | null;
+  /** Present on stored rows; used only to make iteration deterministic. */
+  id?: string;
+  createdAt?: string;
+}
+
+/**
+ * Chronological order shared by every balance computation: posting date,
+ * then creation time, then ID. Stored rows always carry both metadata
+ * fields; preview rows get the values the commit will store (see
+ * cashImpact). Balances themselves are accumulated with exact BigInt
+ * arithmetic and checked only at the end, so the result cannot depend on
+ * the order in which IndexedDB happened to return the rows.
+ */
+function compareTransactions(
+  left: CashTransaction,
+  right: CashTransaction,
+): number {
+  return (
+    left.date.localeCompare(right.date) ||
+    (left.createdAt ?? "").localeCompare(right.createdAt ?? "") ||
+    (left.id ?? "").localeCompare(right.id ?? "")
+  );
 }
 
 export interface OpeningBalance {
@@ -40,40 +61,45 @@ export interface OpeningBalance {
   openingBalance: number;
 }
 
-const moneyIn = ["income", "financingIn", "investmentIn"] as const;
-const moneyOut = ["expense", "financingOut", "investmentOut"] as const;
-
-function emptyCashFlow() {
+function emptyCashFlowGroups() {
   return {
-    income: 0,
-    expense: 0,
-    financingIn: 0,
-    financingOut: 0,
-    investmentIn: 0,
-    investmentOut: 0,
-    transferFees: 0,
+    income: 0n,
+    expense: 0n,
+    financingIn: 0n,
+    financingOut: 0n,
+    investmentIn: 0n,
+    investmentOut: 0n,
+    transferFees: 0n,
   };
 }
 
-type CashFlowGroups = ReturnType<typeof emptyCashFlow>;
+type CashFlowGroups = ReturnType<typeof emptyCashFlowGroups>;
 
 function totals(groups: CashFlowGroups) {
-  const inflow = sumRupiah(moneyIn.map((group) => groups[group]));
-  const outflow = sumRupiah(moneyOut.map((group) => groups[group]));
-  return { ...groups, inflow, outflow, net: addRupiah(inflow, -outflow) };
+  const inflow = groups.income + groups.financingIn + groups.investmentIn;
+  const outflow = groups.expense + groups.financingOut + groups.investmentOut;
+  return {
+    income: rupiahFromBigInt(groups.income),
+    expense: rupiahFromBigInt(groups.expense),
+    financingIn: rupiahFromBigInt(groups.financingIn),
+    financingOut: rupiahFromBigInt(groups.financingOut),
+    investmentIn: rupiahFromBigInt(groups.investmentIn),
+    investmentOut: rupiahFromBigInt(groups.investmentOut),
+    transferFees: rupiahFromBigInt(groups.transferFees),
+    inflow: rupiahFromBigInt(inflow),
+    outflow: rupiahFromBigInt(outflow),
+    net: rupiahFromBigInt(inflow - outflow),
+  };
 }
 
-function transferDetails(transaction: CashTransaction) {
+function transferDestination(transaction: CashTransaction): string {
   const { destinationId } = transaction;
   if (!destinationId || destinationId === transaction.accountId) {
     throw new RangeError(
       "Rekening tujuan transfer harus berbeda dari rekening asal.",
     );
   }
-  return {
-    destinationId,
-    debit: addRupiah(transaction.amount, nonnegativeRupiah(transaction.fee)),
-  };
+  return destinationId;
 }
 
 function checkedAmount(transaction: CashTransaction): number {
@@ -84,19 +110,22 @@ function checkedAmount(transaction: CashTransaction): number {
   return amount;
 }
 
-function cashPostings(transaction: CashTransaction): [string, number][] {
+function cashPostings(transaction: CashTransaction): [string, bigint][] {
   const amount = checkedAmount(transaction);
   if (transaction.kind === "transfer") {
-    const { debit, destinationId } = transferDetails(transaction);
+    const destinationId = transferDestination(transaction);
+    const debit =
+      bigintRupiah(amount) + bigintRupiah(nonnegativeRupiah(transaction.fee));
     return [
       [transaction.accountId, -debit],
-      [destinationId, amount],
+      [destinationId, bigintRupiah(amount)],
     ];
   }
   const group = cashGroup[transaction.kind];
   const isInflow =
     group === "income" || group === "financingIn" || group === "investmentIn";
-  return [[transaction.accountId, isInflow ? amount : -amount]];
+  const value = bigintRupiah(amount);
+  return [[transaction.accountId, isInflow ? value : -value]];
 }
 
 export function validatePostingDate(
@@ -124,25 +153,23 @@ export function actualBalances(
 ) {
   assertCalendarDate(today);
   const openings = new Map<string, OpeningBalance>();
-  const byAccount = new Map<string, number>();
+  const balances = new Map<string, bigint>();
   for (const account of accounts) {
     assertCalendarDate(account.openingDate);
-    const amount = rupiah(account.openingBalance);
+    const amount = bigintRupiah(account.openingBalance);
     if (openings.has(account.id)) throw new RangeError("Rekening duplikat.");
     openings.set(account.id, account);
-    if (account.openingDate <= today) byAccount.set(account.id, amount);
+    if (account.openingDate <= today) balances.set(account.id, amount);
   }
 
-  function post(accountId: string, date: string, delta: number) {
+  function post(accountId: string, date: string, delta: bigint) {
     const account = openings.get(accountId);
     if (!account) throw new RangeError("Rekening transaksi tidak ditemukan.");
     validatePostingDate(date, today, [account]);
-    byAccount.set(accountId, addRupiah(byAccount.get(accountId) ?? 0, delta));
+    balances.set(accountId, (balances.get(accountId) ?? 0n) + delta);
   }
 
-  for (const transaction of transactions.toSorted((a, b) =>
-    a.date.localeCompare(b.date),
-  )) {
+  for (const transaction of transactions.toSorted(compareTransactions)) {
     assertCalendarDate(transaction.date);
     if (transaction.date > today) continue;
 
@@ -150,9 +177,18 @@ export function actualBalances(
       post(id, transaction.date, delta);
   }
 
+  // Only the final per-account balances and their combined total must fit
+  // the safe range; cancelling postings may pass through wider values.
+  const byAccount = new Map<string, number>();
+  let total = 0n;
+  for (const [id, balance] of balances) {
+    byAccount.set(id, rupiahFromBigInt(balance));
+    total += balance;
+  }
+
   return {
     byAccount,
-    total: sumRupiah(byAccount.values()),
+    total: rupiahFromBigInt(total),
     negativeAccountIds: [...byAccount]
       .filter(([, value]) => value < 0)
       .map(([id]) => id),
@@ -167,29 +203,28 @@ export function accountBalance(
   assertCalendarDate(today);
   assertCalendarDate(account.openingDate);
   let balance =
-    account.openingDate <= today ? rupiah(account.openingBalance) : 0;
-  for (const transaction of transactions.toSorted((a, b) =>
-    a.date.localeCompare(b.date),
-  )) {
+    account.openingDate <= today ? bigintRupiah(account.openingBalance) : 0n;
+  for (const transaction of transactions.toSorted(compareTransactions)) {
     assertCalendarDate(transaction.date);
     if (transaction.date > today) continue;
     const posting = cashPostings(transaction).find(([id]) => id === account.id);
     if (!posting) continue;
     validatePostingDate(transaction.date, today, [account]);
-    balance = addRupiah(balance, posting[1]);
+    balance += posting[1];
   }
-  return balance;
+  return rupiahFromBigInt(balance);
 }
 
 function applyToGroups(groups: CashFlowGroups, transaction: CashTransaction) {
   const amount = checkedAmount(transaction);
   if (transaction.kind === "transfer") {
-    transferDetails(transaction);
-    groups.transferFees = addRupiah(groups.transferFees, transaction.fee);
-    groups.expense = addRupiah(groups.expense, transaction.fee);
+    transferDestination(transaction);
+    const fee = bigintRupiah(nonnegativeRupiah(transaction.fee));
+    groups.transferFees += fee;
+    groups.expense += fee;
   } else {
     const group = cashGroup[transaction.kind];
-    groups[group] = addRupiah(groups[group], amount);
+    groups[group] += bigintRupiah(amount);
   }
 }
 
@@ -198,7 +233,7 @@ export function periodCashFlow(
   range: DateRange,
 ) {
   assertDateRange(range);
-  const groups = emptyCashFlow();
+  const groups = emptyCashFlowGroups();
   for (const transaction of transactions) {
     assertCalendarDate(transaction.date);
     if (withinRange(transaction.date, range))
@@ -219,7 +254,7 @@ export function cashFlowBuckets(
   const buckets = new Map<string, CashFlowGroups>();
   let date = period.start;
   for (;;) {
-    buckets.set(date, emptyCashFlow());
+    buckets.set(date, emptyCashFlowGroups());
     if (
       monthly
         ? date.slice(0, 7) === period.end.slice(0, 7)

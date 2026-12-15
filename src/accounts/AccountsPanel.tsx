@@ -3,6 +3,7 @@ import { Link } from "react-router";
 import type { Entity } from "../data/schema";
 import { asStorageError } from "../data/storage-error";
 import { todayInJakarta } from "../domain/calendar";
+import { useJakartaToday } from "../useJakartaToday";
 import Nominal from "../Nominal";
 import { usePreferences } from "../preferences/preferences";
 import CategoriesPanel from "../transactions/CategoriesPanel";
@@ -99,7 +100,7 @@ function AccountsEditor({
   finish: (message: string) => void;
 }) {
   const { repo } = useProfile();
-  const today = todayInJakarta(new Date());
+  const today = useJakartaToday();
   const earliest = profile.settings?.startDate;
   if (!earliest) return null;
   if (editor.kind === "archive") {
