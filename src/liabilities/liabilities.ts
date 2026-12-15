@@ -37,6 +37,25 @@ export interface LoanInTransaction {
   updatedAt: string;
   revision: number;
 }
+
+/** Stored repayment row; same shared-variant note as LoanInTransaction. */
+export interface RepaymentTransaction {
+  id: string;
+  kind: "repayment";
+  liabilityId: string;
+  accountId: string;
+  destinationId: null;
+  categoryId: null;
+  amount: number;
+  fee: 0;
+  date: string;
+  title: string;
+  notes: string | null;
+  gold: null;
+  createdAt: string;
+  updatedAt: string;
+  revision: number;
+}
 type Account = Entity<"accounts">;
 type LoanInInput = Omit<
   LoanInTransaction,
@@ -319,21 +338,41 @@ export function findLoanIn(
   return found[0] as LoanInTransaction | undefined;
 }
 
-function asCash(row: LoanInInput, createdAt: string): CashTransaction {
-  return { ...row, createdAt };
+/** Minimal shape of a single cash row (loan_in or repayment) for impact math. */
+export interface ImpactRowInput {
+  id: string;
+  kind: string;
+  accountId: string;
+  destinationId?: string | null;
+  categoryId?: string | null;
+  liabilityId?: string | null;
+  amount: number;
+  fee: number;
+  date: string;
+  title: string;
+  notes: string | null;
+}
+
+export interface ImpactRowBefore extends ImpactRowInput {
+  createdAt: string;
+}
+
+function asCash(row: ImpactRowInput, createdAt: string): CashTransaction {
+  return { ...row, createdAt } as unknown as CashTransaction;
 }
 
 /**
- * Balance effect of adding, replacing, or removing one loan_in row. Mirrors
- * cashImpact in cash-records.ts: it refuses changes to archived account
- * balances and verifies the monthly report stays representable.
+ * Balance effect of adding, replacing, or removing one loan_in/repayment
+ * row. Mirrors cashImpact in cash-records.ts: it refuses changes to
+ * archived account balances and verifies the monthly report stays
+ * representable.
  */
 export function liabilityImpacts(
   accounts: readonly Account[],
   rows: readonly Transaction[],
   today: string,
-  before?: LoanInTransaction,
-  after?: LoanInInput,
+  before?: ImpactRowBefore,
+  after?: ImpactRowInput,
 ): BalanceImpact[] {
   const changedRows: CashTransaction[] = before
     ? rows
@@ -402,19 +441,100 @@ function checkImpact(
     );
   if (!matches) throw new StorageError("balance-changed");
 }
+export type ObligationStatus = "unpaid" | "partial" | "settled";
+
+export const obligationStatusLabels: Record<ObligationStatus, string> = {
+  unpaid: "Belum lunas",
+  partial: "Sebagian",
+  settled: "Lunas",
+};
+
+function statusOf(paid: number, total: number): ObligationStatus {
+  if (paid === 0) return "unpaid";
+  if (paid >= total) return "settled";
+  return "partial";
+}
+
+export interface PaymentAllocation {
+  installment: InstallmentRow;
+  amount: number;
+}
+
+export interface PaymentDetail {
+  payment: PaymentRow;
+  transaction: RepaymentTransaction;
+  amount: number;
+  allocations: PaymentAllocation[];
+}
+
+export interface InstallmentAllocation {
+  row: InstallmentRow;
+  paid: number;
+  remaining: number;
+  status: ObligationStatus;
+}
+
+export interface AllocationResult {
+  liability: Liability;
+  installments: InstallmentRow[];
+  totalDue: number;
+  paidTotal: number;
+  remaining: number;
+  status: ObligationStatus;
+  settledCount: number;
+  progressTotal: number;
+  perInstallment: InstallmentAllocation[];
+  payments: PaymentDetail[];
+  nextUnpaid?: InstallmentRow;
+}
+
+/** Repayment rows linked to one contract, in allocation order. */
+export function paymentsForLiability(
+  liabilityId: string,
+  payments: readonly PaymentRow[],
+  transactions: readonly Transaction[],
+): PaymentDetail[] {
+  const byId = new Map(transactions.map((row) => [row.id, row]));
+  const details: Array<Omit<PaymentDetail, "allocations">> = [];
+  for (const payment of payments) {
+    if (payment.liabilityId !== liabilityId) continue;
+    const transaction = byId.get(payment.transactionId);
+    if (
+      !transaction ||
+      transaction.kind !== "repayment" ||
+      transaction.liabilityId !== liabilityId
+    ) {
+      throw new StorageError("invalid");
+    }
+    details.push({
+      payment,
+      transaction: transaction as unknown as RepaymentTransaction,
+      amount: transaction.amount,
+    });
+  }
+  return details
+    .toSorted(
+      (a, b) =>
+        a.transaction.date.localeCompare(b.transaction.date) ||
+        a.transaction.createdAt.localeCompare(b.transaction.createdAt) ||
+        a.payment.id.localeCompare(b.payment.id) ||
+        a.transaction.id.localeCompare(b.transaction.id),
+    )
+    .map((detail) => ({ ...detail, allocations: [] }));
+}
 
 export function paidForLiability(
   liabilityId: string,
   payments: readonly PaymentRow[],
   transactions: readonly Transaction[],
 ) {
-  const byId = new Map(transactions.map((row) => [row.id, row]));
   let paid = 0n;
-  for (const payment of payments) {
-    if (payment.liabilityId !== liabilityId) continue;
-    const transaction = byId.get(payment.transactionId);
-    if (!transaction || transaction.kind !== "repayment") continue;
-    paid += BigInt(transaction.amount);
+  for (const detail of paymentsForLiability(
+    liabilityId,
+    payments,
+    transactions,
+  )) {
+    paid += BigInt(detail.amount);
   }
   return Number(paid);
 }
@@ -434,6 +554,78 @@ export function allocateInstallments(
     });
 }
 
+/**
+ * Pure allocation engine. Payments are applied oldest-first (by date,
+ * createdAt, then ID) to the oldest unsettled installment; a payment may
+ * span several installments. Nothing is persisted: every figure is derived
+ * from the contract, its schedule, and the repayment rows.
+ */
+export function allocatePayments(
+  liability: Liability,
+  installments: readonly InstallmentRow[],
+  payments: readonly PaymentRow[],
+  transactions: readonly Transaction[],
+): AllocationResult {
+  const own = installments
+    .filter((row) => row.liabilityId === liability.id)
+    .toSorted((a, b) => a.sequence - b.sequence);
+  const details = paymentsForLiability(liability.id, payments, transactions);
+  const paidByInstallment = new Map<string, number>();
+  const capacity = new Map(own.map((row) => [row.id, row.amount]));
+  let paidTotal = 0n;
+  for (const detail of details) {
+    paidTotal += BigInt(detail.amount);
+    let left = detail.amount;
+    for (const installment of own) {
+      if (left === 0) break;
+      const free = capacity.get(installment.id) ?? 0;
+      if (free === 0) continue;
+      const applied = Math.min(free, left);
+      capacity.set(installment.id, free - applied);
+      paidByInstallment.set(
+        installment.id,
+        (paidByInstallment.get(installment.id) ?? 0) + applied,
+      );
+      detail.allocations.push({ installment, amount: applied });
+      left -= applied;
+    }
+    // Over-allocation cannot be produced through the write boundary; any
+    // excess simply stays unallocated here so displays never go negative.
+  }
+  const perInstallment: InstallmentAllocation[] = own.map((row) => {
+    const paid = paidByInstallment.get(row.id) ?? 0;
+    return {
+      row,
+      paid,
+      remaining: row.amount - paid,
+      status: statusOf(paid, row.amount),
+    };
+  });
+  let total = 0n;
+  let remaining = 0n;
+  for (const item of perInstallment) {
+    total += BigInt(item.row.amount);
+    remaining += BigInt(item.remaining);
+  }
+  const settledCount = perInstallment.filter(
+    (item) => item.status === "settled",
+  ).length;
+  const paidNumber = Number(paidTotal);
+  return {
+    liability,
+    installments: own,
+    totalDue: Number(total),
+    paidTotal: paidNumber,
+    remaining: Number(remaining),
+    status: statusOf(paidNumber, Number(total)),
+    settledCount,
+    progressTotal: own.length,
+    perInstallment,
+    payments: details,
+    nextUnpaid: perInstallment.find((item) => item.remaining > 0)?.row,
+  };
+}
+
 export interface LiabilitySummary {
   liability: Liability;
   installments: InstallmentRow[];
@@ -441,6 +633,7 @@ export interface LiabilitySummary {
   paid: number;
   remaining: number;
   allocations: ReturnType<typeof allocateInstallments>;
+  result: AllocationResult;
 }
 
 export function summarizeLiability(
@@ -449,18 +642,24 @@ export function summarizeLiability(
   payments: readonly PaymentRow[],
   transactions: readonly Transaction[],
 ): LiabilitySummary {
-  const own = installments.filter((row) => row.liabilityId === liability.id);
-  const paid = paidForLiability(liability.id, payments, transactions);
-  const allocations = allocateInstallments(own, paid);
-  let remaining = 0n;
-  for (const { remaining: value } of allocations) remaining += BigInt(value);
+  const result = allocatePayments(
+    liability,
+    installments,
+    payments,
+    transactions,
+  );
   return {
     liability,
-    installments: own.toSorted((a, b) => a.sequence - b.sequence),
+    installments: result.installments,
     loanIn: findLoanIn(transactions, liability.id),
-    paid,
-    remaining: Number(remaining),
-    allocations,
+    paid: result.paidTotal,
+    remaining: result.remaining,
+    allocations: result.perInstallment.map(({ row, paid, remaining }) => ({
+      row,
+      paid,
+      remaining,
+    })),
+    result,
   };
 }
 

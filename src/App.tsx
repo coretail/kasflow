@@ -14,6 +14,11 @@ import {
   BillsPage,
   LiabilityEditorPage,
 } from "./liabilities/LiabilityPages";
+import {
+  CreatePaymentPage,
+  EditPaymentPage,
+  PaymentDetailPage,
+} from "./liabilities/PaymentPages";
 
 export default function App() {
   return (
@@ -32,6 +37,15 @@ export default function App() {
             <Route path="tagihan" element={<BillsPage />} />
             <Route path="tagihan/:id" element={<BillDetailPage />} />
             <Route path="tagihan/:id/ubah" element={<LiabilityEditorPage />} />
+            <Route path="tagihan/:id/bayar" element={<CreatePaymentPage />} />
+            <Route
+              path="tagihan/:id/pembayaran/:paymentId"
+              element={<PaymentDetailPage />}
+            />
+            <Route
+              path="tagihan/:id/pembayaran/:paymentId/ubah"
+              element={<EditPaymentPage />}
+            />
             <Route path="pengaturan" element={<SettingsPage />} />
             <Route
               path="*"

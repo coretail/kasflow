@@ -19,6 +19,12 @@ export default function SourceDetail({
   const liabilityHasPayments = liability
     ? profile.payments.some((row) => row.liabilityId === liability.id)
     : false;
+  const payment =
+    entry.kind === "repayment" && entry.transaction
+      ? profile.payments.find(
+          (row) => row.transactionId === entry.transaction?.id,
+        )
+      : undefined;
   const source =
     entry.kind === "repayment" && entry.liability
       ? entries.find(
@@ -73,6 +79,14 @@ export default function SourceDetail({
           <Link className="control" to={`/tagihan/${liability.id}`}>
             Lihat tagihan
           </Link>
+          {payment && (
+            <Link
+              className="control"
+              to={`/tagihan/${liability.id}/pembayaran/${payment.id}`}
+            >
+              Lihat pembayaran
+            </Link>
+          )}
           {!hideAmounts && !liabilityHasPayments && (
             <Link className="control" to={`/tagihan/${liability.id}/ubah`}>
               Ubah tagihan
