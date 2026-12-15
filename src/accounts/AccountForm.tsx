@@ -1,6 +1,7 @@
 import { useId, useRef, useState, type FormEvent } from "react";
 import { asStorageError } from "../data/storage-error";
 import { formatRupiahInput, parseRupiah } from "../domain/money";
+import { useBeforeInputSelection } from "../useBeforeInputSelection";
 import Nominal from "../Nominal";
 import { usePreferences } from "../preferences/preferences";
 import { AccountInputError, type AccountDraft } from "./accounts";
@@ -60,8 +61,7 @@ export default function AccountForm({
   const saving = useRef(false);
   const formRef = useRef<HTMLFormElement>(null);
   const confirmRef = useRef<HTMLHeadingElement>(null);
-  // Selection captured on beforeinput, consumed by the next balance change.
-  const selectionBefore = useRef<{ start: number; end: number } | null>(null);
+  const consumeSelectionBefore = useBeforeInputSelection(formRef);
 
   function change(field: keyof AccountDraft, value: string) {
     currentOperation.current = null;
@@ -107,19 +107,6 @@ export default function AccountForm({
       id: `${prefix}-${field}`,
       name: field,
       value: draft[field],
-      onBeforeInput: (event: FormEvent<HTMLInputElement>) => {
-        if (field !== "openingBalance") {
-          selectionBefore.current = null;
-          return;
-        }
-        const input = event.currentTarget;
-        if (input.selectionStart !== null && input.selectionEnd !== null) {
-          selectionBefore.current = {
-            start: input.selectionStart,
-            end: input.selectionEnd,
-          };
-        }
-      },
       onChange: (event: React.ChangeEvent<HTMLInputElement>) => {
         if (field !== "openingBalance") {
           change(field, event.target.value);
@@ -136,9 +123,8 @@ export default function AccountForm({
             native instanceof InputEvent ? native.inputType : undefined,
           data: native instanceof InputEvent ? native.data : null,
           signed: true,
-          selectionBefore: selectionBefore.current ?? undefined,
+          selectionBefore: consumeSelectionBefore(),
         });
-        selectionBefore.current = null;
         change(field, next.text);
         requestAnimationFrame(() => {
           if (document.activeElement === control)
@@ -210,6 +196,7 @@ export default function AccountForm({
               autoComplete="off"
               spellCheck={false}
               required
+              data-money-input=""
               {...fieldProps("openingBalance")}
             />
             {fieldError("openingBalance")}

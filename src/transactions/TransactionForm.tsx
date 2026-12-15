@@ -12,6 +12,7 @@ import { useProfile } from "../accounts/profile-context";
 import { asStorageError } from "../data/storage-error";
 import { todayInJakarta } from "../domain/calendar";
 import { formatRupiahInput } from "../domain/money";
+import { useBeforeInputSelection } from "../useBeforeInputSelection";
 import { useJakartaToday } from "../useJakartaToday";
 import Nominal from "../Nominal";
 import { usePreferences } from "../preferences/preferences";
@@ -114,8 +115,7 @@ export function TransactionForm({
   const allowExit = useRef(false);
   const form = useRef<HTMLFormElement>(null);
   const amountField = useRef<HTMLInputElement>(null);
-  // Selection captured on beforeinput, consumed by the next amount change.
-  const selectionBefore = useRef<{ start: number; end: number } | null>(null);
+  const consumeSelectionBefore = useBeforeInputSelection(form);
   // Reactive reference date for maxima and forecasts. The draft date itself
   // is user-owned state and is never overwritten when the day rolls over;
   // save() below still validates against the actual date at commit time.
@@ -148,16 +148,6 @@ export function TransactionForm({
     }));
   }
 
-  function captureSelectionBefore(event: FormEvent<HTMLInputElement>) {
-    const input = event.currentTarget;
-    if (input.selectionStart !== null && input.selectionEnd !== null) {
-      selectionBefore.current = {
-        start: input.selectionStart,
-        end: input.selectionEnd,
-      };
-    }
-  }
-
   function amountChange(
     field: "amount" | "fee",
     event: ChangeEvent<HTMLInputElement>,
@@ -171,9 +161,8 @@ export function TransactionForm({
       caret: selectionStart ?? value.length,
       inputType: native instanceof InputEvent ? native.inputType : undefined,
       data: native instanceof InputEvent ? native.data : null,
-      selectionBefore: selectionBefore.current ?? undefined,
+      selectionBefore: consumeSelectionBefore(),
     });
-    selectionBefore.current = null;
     change(field, next.text);
     requestAnimationFrame(() => {
       if (document.activeElement === control)
@@ -397,7 +386,7 @@ export function TransactionForm({
                   autoComplete="off"
                   required
                   value={draft.amount}
-                  onBeforeInput={captureSelectionBefore}
+                  data-money-input=""
                   onChange={(event) => amountChange("amount", event)}
                 />
               </div>
@@ -504,7 +493,7 @@ export function TransactionForm({
                       autoComplete="off"
                       placeholder="0"
                       value={draft.fee ?? ""}
-                      onBeforeInput={captureSelectionBefore}
+                      data-money-input=""
                       onChange={(event) => amountChange("fee", event)}
                     />
                   </div>

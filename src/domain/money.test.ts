@@ -333,6 +333,194 @@ it("moves across a separator conservatively when delete direction is unknowable"
   ).toEqual({ text: "1.250", caret: 2 });
 });
 
+it("preserves ambiguous deletion-shaped replacements without metadata or selection", () => {
+  // Regression: without inputType and without selectionBefore, a replacement
+  // such as 12.500 -> 12.50 is indistinguishable from deleting the last
+  // digit. It must not be regrouped into a different valid amount.
+  // These calls intentionally bypass every helper: no selection is
+  // injected implicitly.
+  const cases: Array<[string, string, boolean?]> = [
+    ["12.500", "12.50"],
+    ["12.500", "12.5"],
+    ["1.250", "1.25"],
+    ["100.000", "100.00"],
+    ["1.000.000", "1.000.00"],
+    ["1.000.000", "12.50"],
+    ["-12.500", "-12.50", true],
+  ];
+  for (const [previous, raw, signed] of cases) {
+    const result = formatRupiahInput({
+      previous,
+      raw,
+      caret: raw.length,
+      inputType: undefined,
+      data: null,
+      selectionBefore: null,
+      signed,
+    });
+    expect(result.text).toBe(raw);
+    expect(() => parseRupiah(result.text)).toThrow(RangeError);
+  }
+  // Results that are already valid regroup with identical digits.
+  expect(
+    formatRupiahInput({
+      previous: "12.500",
+      raw: "1250",
+      caret: 4,
+      selectionBefore: null,
+    }),
+  ).toEqual({ text: "1.250", caret: 5 });
+  expect(
+    formatRupiahInput({
+      previous: "12.500",
+      raw: "1.250",
+      caret: 5,
+      selectionBefore: null,
+    }).text,
+  ).toBe("1.250");
+  expect(
+    formatRupiahInput({
+      previous: "12.500",
+      raw: "0",
+      caret: 1,
+      selectionBefore: null,
+    }),
+  ).toEqual({ text: "0", caret: 1 });
+  expect(
+    formatRupiahInput({
+      previous: "12.500",
+      raw: "",
+      caret: 0,
+      selectionBefore: null,
+    }),
+  ).toEqual({ text: "", caret: 0 });
+  expect(
+    formatRupiahInput({
+      previous: "-12.500",
+      raw: "-1250",
+      caret: 5,
+      signed: true,
+      selectionBefore: null,
+    }).text,
+  ).toBe("-1.250");
+});
+
+it("regroups a deletion-shaped result only with deletion evidence", () => {
+  const base = { previous: "12.500", raw: "12.50", caret: 5, data: null };
+  // Full metadata plus captured selection: a real Backspace.
+  expect(
+    formatRupiahInput({
+      ...base,
+      inputType: "deleteContentBackward",
+      selectionBefore: { start: 6, end: 6 },
+    }),
+  ).toEqual({ text: "1.250", caret: 5 });
+  // Metadata without any captured selection.
+  expect(
+    formatRupiahInput({ ...base, inputType: "deleteContentBackward" }),
+  ).toEqual({ text: "1.250", caret: 5 });
+  // Captured selection without event metadata.
+  expect(
+    formatRupiahInput({ ...base, selectionBefore: { start: 6, end: 6 } }),
+  ).toEqual({ text: "1.250", caret: 5 });
+  // Forward deletion evidence at the last digit.
+  expect(
+    formatRupiahInput({
+      previous: "12.500",
+      raw: "12.50",
+      caret: 5,
+      data: null,
+      inputType: "deleteContentForward",
+      selectionBefore: { start: 5, end: 5 },
+    }),
+  ).toEqual({ text: "1.250", caret: 5 });
+});
+
+it("still groups sequential typing when no metadata or selection is available", () => {
+  let state = { text: "", caret: 0 };
+  for (const char of "12500") {
+    const raw =
+      state.text.slice(0, state.caret) + char + state.text.slice(state.caret);
+    state = formatRupiahInput({
+      previous: state.text,
+      raw,
+      caret: state.caret + 1,
+      selectionBefore: null,
+    });
+  }
+  expect(state.text).toBe("12.500");
+  let fraction = { text: "", caret: 0 };
+  for (const char of "12.50") {
+    const raw =
+      fraction.text.slice(0, fraction.caret) +
+      char +
+      fraction.text.slice(fraction.caret);
+    fraction = formatRupiahInput({
+      previous: fraction.text,
+      raw,
+      caret: fraction.caret + 1,
+      selectionBefore: null,
+    });
+  }
+  expect(fraction.text).toBe("12.50");
+});
+
+it("deletes only the selected separator characters", () => {
+  expect(deleteRange("1.250", 1, 2, "forward")).toEqual({
+    text: "1.250",
+    caret: 1,
+  });
+  expect(deleteRange("1.250", 1, 2, "backward")).toEqual({
+    text: "1.250",
+    caret: 1,
+  });
+  expect(deleteRange("12.500", 2, 3, "forward")).toEqual({
+    text: "12.500",
+    caret: 2,
+  });
+  expect(deleteRange("12.500", 2, 3, "backward")).toEqual({
+    text: "12.500",
+    caret: 2,
+  });
+  expect(deleteRange("1.000.000", 1, 2, "forward")).toEqual({
+    text: "1.000.000",
+    caret: 1,
+  });
+  expect(deleteRange("1.000.000", 5, 6, "backward")).toEqual({
+    text: "1.000.000",
+    caret: 5,
+  });
+  expect(deleteRange("-1.250", 2, 3, "forward", true)).toEqual({
+    text: "-1.250",
+    caret: 2,
+  });
+  expect(deleteRange("-1.250", 2, 3, "backward", true)).toEqual({
+    text: "-1.250",
+    caret: 2,
+  });
+  // Selection-only evidence (no inputType) still protects the digits.
+  expect(
+    formatRupiahInput({
+      previous: "1.250",
+      raw: "1250",
+      caret: 1,
+      selectionBefore: { start: 1, end: 2 },
+    }),
+  ).toEqual({ text: "1.250", caret: 1 });
+  // Metadata-only forward deletion of a lone caret before the separator
+  // keeps deleting the following digit (no selection was captured).
+  expect(
+    formatRupiahInput({
+      previous: "1.250",
+      raw: "1250",
+      caret: 1,
+      data: null,
+      inputType: "deleteContentForward",
+      selectionBefore: null,
+    }),
+  ).toEqual({ text: "150", caret: 1 });
+});
+
 it("infers the edit when the browser does not report inputType", () => {
   let state = { text: "", caret: 0 };
   for (const char of "12500")

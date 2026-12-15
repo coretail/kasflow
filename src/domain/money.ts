@@ -239,7 +239,9 @@ function classifyEdit(
  * different amount. Digits typed into an already valid plain/grouped
  * amount are regrouped, but digits typed after an explicit "." (a fraction
  * in progress such as "12.5") and any invalid replacement are left exactly
- * as typed so validation can reject them. Deleting the separator next to
+ * as typed so validation can reject them. A deletion-shaped diff is only
+ * regrouped when a delete inputType or a captured pre-edit selection proves
+ * a deletion happened; without that evidence an invalid result is kept. Deleting the separator next to
  * the caret deletes the adjacent digit in the delete direction instead of
  * restoring the separator forever; when the direction is unknowable the
  * value is preserved and the caret moves across the separator.
@@ -296,7 +298,18 @@ export function formatRupiahInput(edit: RupiahInputEdit): {
     return rawValid ? formatDigits(rawDigits, digitsBefore) : unchanged;
   }
 
-  // Deletion. Removing a lone separator from a valid amount would restore
+  // Deletion. Without deletion evidence (no delete inputType and no
+  // captured pre-edit selection) a deletion-shaped diff that leaves an
+  // invalid amount may really be a replacement, so preserve the typed
+  // text instead of regrouping it into a different valid amount. When the
+  // result is already a valid plain/grouped amount its digits are the
+  // same either way, so regrouping cannot change the value.
+  const hasDeletionEvidence =
+    edit.selectionBefore != null ||
+    (edit.inputType?.startsWith("delete") ?? false);
+  if (!hasDeletionEvidence && !rawValid) return unchanged;
+
+  // Removing a lone separator from a valid amount would restore
   // it verbatim and trap the caret, so delete the adjacent digit in the
   // direction of travel instead.
   if (kind.removed === "." && previousValid && kind.direction !== "range") {
