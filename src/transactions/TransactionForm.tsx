@@ -12,6 +12,7 @@ import { useProfile } from "../accounts/profile-context";
 import { asStorageError } from "../data/storage-error";
 import { todayInJakarta } from "../domain/calendar";
 import { formatRupiahInput } from "../domain/money";
+import { useJakartaToday } from "../useJakartaToday";
 import Nominal from "../Nominal";
 import { usePreferences } from "../preferences/preferences";
 import {
@@ -113,7 +114,10 @@ export function TransactionForm({
   const allowExit = useRef(false);
   const form = useRef<HTMLFormElement>(null);
   const amountField = useRef<HTMLInputElement>(null);
-  const today = todayInJakarta(new Date());
+  // Reactive reference date for maxima and forecasts. The draft date itself
+  // is user-owned state and is never overwritten when the day rolls over;
+  // save() below still validates against the actual date at commit time.
+  const today = useJakartaToday();
   const dirty = draft !== initial;
   const blocker = useBlocker(
     () => !allowExit.current && (dirty || saving.current),

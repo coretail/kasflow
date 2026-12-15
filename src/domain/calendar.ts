@@ -1,14 +1,5 @@
 import { utc } from "@date-fns/utc";
-import {
-  addDays,
-  addMonths,
-  endOfISOWeek,
-  endOfMonth,
-  endOfYear,
-  startOfISOWeek,
-  startOfMonth,
-  startOfYear,
-} from "date-fns";
+import { addDays, addMonths } from "date-fns";
 
 export type PeriodKind = "weekly" | "monthly" | "yearly";
 export interface DateRange {
@@ -75,6 +66,16 @@ export function todayInJakarta(now: Date): string {
   return result;
 }
 
+/** Milliseconds from `now` until the next Asia/Jakarta midnight. */
+export function msUntilNextJakartaMidnight(now: Date): number {
+  const next = addCalendarDays(todayInJakarta(now), 1).split("-");
+  const midnightUtcMs =
+    utcDate(Number(next[0]), Number(next[1]) - 1, Number(next[2])).getTime() -
+    7 * 60 * 60 * 1000;
+  // Asia/Jakarta is fixed at UTC+7 without daylight saving time.
+  return Math.max(0, midnightUtcMs - now.getTime());
+}
+
 export function addCalendarDays(input: string, days: number): string {
   if (!Number.isSafeInteger(days))
     throw new RangeError("Jumlah hari harus integer.");
@@ -88,25 +89,25 @@ export function addCalendarMonths(input: string, months: number): string {
 }
 
 export function reportPeriod(kind: PeriodKind, anchor: string): ReportPeriod {
+  // Bounds come from the calendar components themselves, not from Date
+  // instants: startOf* helpers in a UTC context can return a local-midnight
+  // instant under a mocked Date (Playwright Clock), shifting the start by
+  // one day in a UTC+7 zone. Component arithmetic cannot drift like that.
   const date = parseDate(anchor);
   if (kind === "weekly") {
-    return {
-      kind,
-      start: asCalendarDate(startOfISOWeek(date, utcContext)),
-      end: asCalendarDate(endOfISOWeek(date, utcContext)),
-    };
+    const daysSinceMonday = (date.getUTCDay() + 6) % 7;
+    const start = addCalendarDays(anchor, -daysSinceMonday);
+    return { kind, start, end: addCalendarDays(start, 6) };
   }
   if (kind === "yearly") {
-    return {
-      kind,
-      start: asCalendarDate(startOfYear(date, utcContext)),
-      end: asCalendarDate(endOfYear(date, utcContext)),
-    };
+    const year = anchor.slice(0, 4);
+    return { kind, start: `${year}-01-01`, end: `${year}-12-31` };
   }
+  const start = `${anchor.slice(0, 7)}-01`;
   return {
     kind,
-    start: asCalendarDate(startOfMonth(date, utcContext)),
-    end: asCalendarDate(endOfMonth(date, utcContext)),
+    start,
+    end: addCalendarDays(addCalendarMonths(start, 1), -1),
   };
 }
 

@@ -5,6 +5,7 @@ import {
   addCalendarMonths,
   assertCalendarDate,
   moveReportPeriod,
+  msUntilNextJakartaMidnight,
   reportPeriod,
   todayInJakarta,
 } from "./calendar";
@@ -15,6 +16,21 @@ it("rolls over at Jakarta midnight even when UTC is still on the prior date", ()
   );
   expect(todayInJakarta(new Date("2026-12-31T17:00:00.000Z"))).toBe(
     "2027-01-01",
+  );
+});
+
+it("measures the milliseconds until the next Jakarta midnight", () => {
+  // 23:59:59.999 WIB on 31 Dec 2026 is 1 ms before the year rolls over.
+  expect(msUntilNextJakartaMidnight(new Date("2026-12-31T16:59:59.999Z"))).toBe(
+    1,
+  );
+  // Exactly midnight WIB starts a full Jakarta day.
+  expect(msUntilNextJakartaMidnight(new Date("2026-12-31T17:00:00.000Z"))).toBe(
+    24 * 60 * 60 * 1000,
+  );
+  // 10:00 WIB is 14 hours before midnight, whatever the device timezone is.
+  expect(msUntilNextJakartaMidnight(new Date("2026-12-15T03:00:00.000Z"))).toBe(
+    14 * 60 * 60 * 1000,
   );
 });
 
