@@ -269,6 +269,128 @@ button.control {
   margin: 16px 0 4px;
 }
 
+.account-stack,
+.account-form fieldset {
+  display: grid;
+  gap: 16px;
+}
+
+.account-form {
+  margin-top: 16px;
+}
+
+.account-form fieldset {
+  min-width: 0;
+}
+
+.account-field {
+  display: grid;
+  gap: 4px;
+}
+
+.account-field label,
+.account-row h3,
+.account-subheading,
+.account-preview h3,
+.account-summary {
+  font-weight: 700;
+}
+
+.account-field .control {
+  width: 100%;
+  min-width: 0;
+  font-weight: 400;
+}
+
+.account-field .control:read-only {
+  background: var(--canvas);
+}
+
+.account-field .control[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+.field-error,
+.panel p.field-error {
+  color: var(--danger);
+}
+
+.account-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.account-actions .primary-action {
+  margin-top: 0;
+}
+
+.account-actions button:disabled,
+.account-stack button:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+.account-preview {
+  margin-top: 16px;
+  border-radius: 10px;
+  padding: 16px;
+  background: var(--selected);
+}
+
+.account-preview dl {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.account-preview dd,
+.account-value {
+  font-weight: 700;
+}
+
+.account-subheading {
+  margin-top: 16px;
+}
+
+.account-list {
+  margin-top: 8px;
+}
+
+.account-row {
+  display: grid;
+  gap: 8px;
+  border-top: 1px solid var(--border);
+  padding-block: 12px;
+  overflow-wrap: anywhere;
+}
+
+.account-row .account-actions,
+.account-row p {
+  margin-top: 0;
+}
+
+.account-summary {
+  min-height: 44px;
+  padding: 10px 0;
+  cursor: pointer;
+}
+
+.account-categories {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.account-categories li {
+  border-radius: 10px;
+  background: var(--canvas);
+  padding: 6px 10px;
+}
+
 @media (min-width: 768px) {
   .dashboard-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
