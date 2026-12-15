@@ -1,33 +1,34 @@
 import { ArrowRight, CalendarClock, Coins } from "lucide-react";
-import { useEffect } from "react";
 import { Link } from "react-router";
+import AccountsPanel from "./accounts/AccountsPanel";
+import { useProfile } from "./accounts/profile-context";
 import Nominal from "./Nominal";
+import PageTitle from "./PageTitle";
 import { usePreferences, type Theme } from "./preferences/preferences";
 
-function PageTitle({ title }: { title: string }) {
-  useEffect(() => {
-    document.title = `${title} · KasFlow`;
-  }, [title]);
-
-  return (
-    <h1 id="page-title" className="page-title">
-      {title}
-    </h1>
-  );
-}
-
 export function HomePage() {
+  const { state } = useProfile();
+  const { hideAmounts } = usePreferences();
+  const profile = state.status === "ready" ? state.profile : undefined;
+  const balance = profile?.settings ? profile.balances.total : null;
   return (
     <>
       <PageTitle title="Beranda" />
       <div className="dashboard-grid">
         <section className="panel balance-panel" aria-labelledby="saldo-title">
           <h2 id="saldo-title">Saldo aktual</h2>
-          <Nominal value={null} />
-          <p>Tambahkan rekening untuk melihat saldo.</p>
-          <Link className="primary-action" to="/mulai">
-            Mulai mencatat <ArrowRight size={18} aria-hidden="true" />
-          </Link>
+          <Nominal value={balance} />
+          {profile && !profile.settings && (
+            <>
+              <p>Tambahkan rekening untuk melihat saldo.</p>
+              <Link className="primary-action" to="/mulai">
+                Mulai mencatat <ArrowRight size={18} aria-hidden="true" />
+              </Link>
+            </>
+          )}
+          {!hideAmounts && balance !== null && balance < 0 && (
+            <p>Saldo keseluruhan negatif.</p>
+          )}
         </section>
         <section className="panel quick-panel" aria-labelledby="tagihan-title">
           <h2 id="tagihan-title">
@@ -62,6 +63,7 @@ export function SettingsPage() {
   return (
     <>
       <PageTitle title="Pengaturan" />
+      <AccountsPanel />
       <section className="panel max-w-[560px]" aria-labelledby="tampilan-title">
         <h2 id="tampilan-title">Tampilan</h2>
         <label className="theme-label" htmlFor="tema">

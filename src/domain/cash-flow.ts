@@ -84,6 +84,21 @@ function checkedAmount(transaction: CashTransaction): number {
   return amount;
 }
 
+function cashPostings(transaction: CashTransaction): [string, number][] {
+  const amount = checkedAmount(transaction);
+  if (transaction.kind === "transfer") {
+    const { debit, destinationId } = transferDetails(transaction);
+    return [
+      [transaction.accountId, -debit],
+      [destinationId, amount],
+    ];
+  }
+  const group = cashGroup[transaction.kind];
+  const isInflow =
+    group === "income" || group === "financingIn" || group === "investmentIn";
+  return [[transaction.accountId, isInflow ? amount : -amount]];
+}
+
 export function validatePostingDate(
   date: string,
   today: string,
@@ -131,21 +146,8 @@ export function actualBalances(
     assertCalendarDate(transaction.date);
     if (transaction.date > today) continue;
 
-    const amount = checkedAmount(transaction);
-    if (transaction.kind === "transfer") {
-      const { debit, destinationId } = transferDetails(transaction);
-      post(transaction.accountId, transaction.date, -debit);
-      post(destinationId, transaction.date, amount);
-    } else {
-      const group = cashGroup[transaction.kind];
-      const delta =
-        group === "income" ||
-        group === "financingIn" ||
-        group === "investmentIn"
-          ? amount
-          : -amount;
-      post(transaction.accountId, transaction.date, delta);
-    }
+    for (const [id, delta] of cashPostings(transaction))
+      post(id, transaction.date, delta);
   }
 
   return {
@@ -155,6 +157,28 @@ export function actualBalances(
       .filter(([, value]) => value < 0)
       .map(([id]) => id),
   };
+}
+
+export function accountBalance(
+  account: OpeningBalance,
+  transactions: readonly CashTransaction[],
+  today: string,
+): number {
+  assertCalendarDate(today);
+  assertCalendarDate(account.openingDate);
+  let balance =
+    account.openingDate <= today ? rupiah(account.openingBalance) : 0;
+  for (const transaction of transactions.toSorted((a, b) =>
+    a.date.localeCompare(b.date),
+  )) {
+    assertCalendarDate(transaction.date);
+    if (transaction.date > today) continue;
+    const posting = cashPostings(transaction).find(([id]) => id === account.id);
+    if (!posting) continue;
+    validatePostingDate(transaction.date, today, [account]);
+    balance = addRupiah(balance, posting[1]);
+  }
+  return balance;
 }
 
 function applyToGroups(groups: CashFlowGroups, transaction: CashTransaction) {

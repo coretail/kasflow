@@ -27,6 +27,15 @@ export type Change = {
     | { kind: "delete"; store: S; id: string; expectedRevision: number };
 }[StoreName];
 
+export interface RepositoryReader {
+  get<S extends StoreName>(
+    store: S,
+    id: string,
+  ): Promise<Entity<S> | undefined>;
+  list<S extends StoreName>(store: S): Promise<Entity<S>[]>;
+  accountTransactions(id: string): Promise<Entity<"transactions">[]>;
+}
+
 export interface LocalRepository {
   open(): Promise<void>;
   get<S extends StoreName>(
@@ -43,6 +52,17 @@ export interface LocalRepository {
     operationId: string,
     changes: readonly Change[],
   ): Promise<"committed" | "already-committed">;
+  commitWith(
+    operationId: string,
+    stores: readonly StoreName[],
+    plan: (read: RepositoryReader) => Promise<readonly Change[]>,
+  ): Promise<"committed" | "already-committed">;
+  observeSnapshot<T>(
+    stores: readonly StoreName[],
+    query: (read: RepositoryReader) => Promise<T>,
+    onValue: (value: T) => void,
+    onError: (error: StorageError) => void,
+  ): () => void;
 }
 
 function parseEntity<S extends StoreName>(store: S, value: unknown): Entity<S> {
@@ -67,26 +87,58 @@ export function createLocalRepository(
     });
   }
 
-  return {
-    open: () =>
-      storageCall(async () => {
-        await db.open();
-      }),
+  const reader: RepositoryReader = {
     get: (store, id) =>
       storageCall(async () => {
         const row: unknown = await db.table(store).get(idSchema.parse(id));
         return row === undefined ? undefined : parseEntity(store, row);
       }),
     list,
+    accountTransactions: (id) =>
+      storageCall(async () => {
+        const key = idSchema.parse(id);
+        const rows: unknown[] = await db
+          .table("transactions")
+          .where("accountId")
+          .equals(key)
+          .or("destinationId")
+          .equals(key)
+          .distinct()
+          .toArray();
+        return rows.map((row) => parseEntity("transactions", row));
+      }),
+  };
+
+  const repo: LocalRepository = {
+    open: () =>
+      storageCall(async () => {
+        await db.open();
+      }),
+    get: reader.get,
+    list: reader.list,
     observe(store, onRows, onError) {
+      return repo.observeSnapshot(
+        [store],
+        (read) => read.list(store),
+        onRows,
+        onError,
+      );
+    },
+    observeSnapshot(stores, query, onValue, onError) {
       let active = true;
       let subscription: { unsubscribe(): void } | undefined;
       void db
         .open()
         .then(() => {
           if (!active) return;
-          subscription = liveQuery(() => list(store)).subscribe({
-            next: onRows,
+          subscription = liveQuery(() =>
+            db.transaction(
+              "r",
+              stores.map((store) => db.table(store)),
+              () => query(reader),
+            ),
+          ).subscribe({
+            next: onValue,
             error: (error) => onError(asStorageError(error)),
           });
         })
@@ -99,11 +151,12 @@ export function createLocalRepository(
       };
     },
     commit(operationId, changes) {
+      const stores = [...new Set(changes.map((change) => change.store))];
+      return repo.commitWith(operationId, stores, async () => changes);
+    },
+    commitWith(operationId, stores, plan) {
       return storageCall(async () => {
         const id = idSchema.parse(operationId);
-        if (changes.length === 0) throw new StorageError("invalid");
-
-        const stores = [...new Set(changes.map((change) => change.store))];
         const operations = db.table<
           { id: string; committedAt: string },
           string
@@ -115,6 +168,14 @@ export function createLocalRepository(
           async () => {
             // Reserve one operation ID per user action. All retries of that action reuse it.
             if (await operations.get(id)) return "already-committed";
+            // The planner may await repository reads in this transaction before returning writes.
+            const changes = await plan(reader);
+            if (
+              !changes.length ||
+              changes.some((change) => !stores.includes(change.store))
+            ) {
+              throw new StorageError("invalid");
+            }
             const now = new Date().toISOString();
 
             for (const change of changes) {
@@ -162,4 +223,5 @@ export function createLocalRepository(
       });
     },
   };
+  return repo;
 }

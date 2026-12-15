@@ -4,6 +4,15 @@ const messages = {
   invalid: "Data tidak valid. Periksa kembali isian Anda.",
   stale: "Data sudah berubah. Muat ulang sebelum menyimpan kembali.",
   duplicate: "Data dengan identitas yang sama sudah ada.",
+  "profile-exists":
+    "Profil sudah dibuat. Buka Pengaturan untuk mengelola rekening.",
+  "profile-required": "Mulai dari saldo awal sebelum menambah rekening.",
+  "account-archived": "Rekening ini sudah diarsipkan.",
+  "nonzero-balance": "Rekening hanya dapat diarsipkan jika saldo aktual Rp0.",
+  "opening-date-locked":
+    "Tanggal awal terkunci karena rekening sudah memiliki mutasi.",
+  "balance-changed":
+    "Saldo berubah sejak pratinjau. Tinjau kembali sebelum menyimpan.",
   quota: "Penyimpanan browser penuh. Kosongkan ruang, lalu coba lagi.",
   upgrade:
     "Pembaruan penyimpanan belum berhasil. Tutup tab KasFlow lain, lalu coba lagi.",
