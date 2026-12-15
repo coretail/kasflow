@@ -1,6 +1,7 @@
 import {
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type ChangeEvent,
@@ -137,6 +138,15 @@ export function TransactionForm({
     return () => cancelAnimationFrame(frame);
   }, [hideAmounts]);
 
+  // Focus the invalid field synchronously with the commit that renders
+  // its error, instead of racing a later frame against subsequent renders.
+  useLayoutEffect(() => {
+    const field = issues?.field;
+    if (!field) return;
+    const control = form.current?.elements.namedItem(field);
+    if (control instanceof HTMLElement) control.focus();
+  }, [issues]);
+
   function change<K extends keyof CashDraft>(field: K, value: CashDraft[K]) {
     operation.current = null;
     setIssues(undefined);
@@ -226,11 +236,6 @@ export function TransactionForm({
       const field =
         failure instanceof CashInputError ? failure.field : undefined;
       setIssues({ text: error.message, field, stale: error.code === "stale" });
-      if (field)
-        requestAnimationFrame(() => {
-          const control = form.current?.elements.namedItem(field);
-          if (control instanceof HTMLElement) control.focus();
-        });
     } finally {
       saving.current = false;
       setPending(false);

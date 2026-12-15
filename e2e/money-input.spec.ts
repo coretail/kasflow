@@ -11,6 +11,14 @@ async function setupProfile(page: Page, openingBalance = "1000000") {
   ).toContainText("Rp1.000.000");
 }
 
+async function fillJudul(page: Page, value: string) {
+  const title = page.getByLabel("Judul", { exact: true });
+  await expect(async () => {
+    await title.fill(value);
+    await expect(title).toHaveValue(value, { timeout: 1_000 });
+  }).toPass({ timeout: 10_000 });
+}
+
 async function openExpenseForm(page: Page) {
   await page.getByRole("link", { name: "Tambah catatan" }).click();
   const amount = page.getByLabel("Nominal", { exact: true });
@@ -18,13 +26,7 @@ async function openExpenseForm(page: Page) {
   await page.getByLabel("Kategori", { exact: true }).selectOption({
     label: "Belanja",
   });
-  const title = page.getByLabel("Judul", { exact: true });
-  await expect(async () => {
-    await title.fill("Belanja uji nominal");
-    await expect(title).toHaveValue("Belanja uji nominal", {
-      timeout: 1_000,
-    });
-  }).toPass({ timeout: 10_000 });
+  await fillJudul(page, "Belanja uji nominal");
   return amount;
 }
 
@@ -150,7 +152,7 @@ test("rejects a fractional transfer fee typed by digit but accepts a zero fee", 
   await page.getByRole("link", { name: "Tambah catatan" }).click();
   await page.getByLabel("Jenis transaksi").selectOption("transfer");
   await page.getByLabel("Nominal", { exact: true }).fill("500000");
-  await page.getByLabel("Judul").fill("Transfer uji nominal");
+  await fillJudul(page, "Transfer uji nominal");
   await page
     .getByLabel("Rekening tujuan")
     .selectOption({ label: "Tujuan sintetis" });
@@ -220,7 +222,7 @@ test("rejects a shorter fractional replacement sent without input metadata", asy
   const retry = page.getByLabel("Nominal", { exact: true });
   await replaceWithoutMetadata(retry, "1250");
   await expect(retry).toHaveValue("1.250");
-  await page.getByLabel("Judul", { exact: true }).fill("Belanja uji nominal");
+  await fillJudul(page, "Belanja uji nominal");
   await page
     .getByLabel("Kategori", { exact: true })
     .selectOption({ label: "Belanja" });
@@ -306,7 +308,7 @@ test("Delete and Backspace do not trap on the transfer fee separator", async ({
   await page.getByRole("link", { name: "Tambah catatan" }).click();
   await page.getByLabel("Jenis transaksi").selectOption("transfer");
   await page.getByLabel("Nominal", { exact: true }).fill("500000");
-  await page.getByLabel("Judul").fill("Transfer uji pemisah");
+  await fillJudul(page, "Transfer uji pemisah");
   await page
     .getByLabel("Rekening tujuan")
     .selectOption({ label: "Tujuan sintetis" });
@@ -455,7 +457,7 @@ test("deleting only the selected separator keeps the transfer fee intact", async
   await page.getByRole("link", { name: "Tambah catatan" }).click();
   await page.getByLabel("Jenis transaksi").selectOption("transfer");
   await page.getByLabel("Nominal", { exact: true }).fill("500000");
-  await page.getByLabel("Judul").fill("Transfer uji seleksi");
+  await fillJudul(page, "Transfer uji seleksi");
   await page
     .getByLabel("Rekening tujuan")
     .selectOption({ label: "Tujuan sintetis" });
@@ -671,7 +673,7 @@ test("caret frames never override later selection in income and transfer fee for
   // Income nominal.
   await page.getByRole("link", { name: "Tambah catatan" }).click();
   await page.getByLabel("Jenis transaksi").selectOption("income");
-  await page.getByLabel("Judul", { exact: true }).fill("Gaji uji caret");
+  await fillJudul(page, "Gaji uji caret");
   await page
     .getByLabel("Kategori", { exact: true })
     .selectOption({ label: "Gaji" });
@@ -692,7 +694,7 @@ test("caret frames never override later selection in income and transfer fee for
   await page.getByRole("link", { name: "Tambah catatan" }).click();
   await page.getByLabel("Jenis transaksi").selectOption("transfer");
   await page.getByLabel("Nominal", { exact: true }).fill("500000");
-  await page.getByLabel("Judul").fill("Transfer uji caret");
+  await fillJudul(page, "Transfer uji caret");
   await page
     .getByLabel("Rekening tujuan")
     .selectOption({ label: "Tujuan sintetis" });
@@ -872,7 +874,7 @@ test("selected-separator deletion works when the form first opens with privacy o
 
   const amount = page.getByLabel("Nominal", { exact: true });
   await expect(amount).toBeVisible();
-  await page.getByLabel("Judul", { exact: true }).fill("Belanja uji nominal");
+  await fillJudul(page, "Belanja uji nominal");
   await page
     .getByLabel("Kategori", { exact: true })
     .selectOption({ label: "Belanja" });
@@ -958,7 +960,7 @@ test("privacy toggle keeps separator selection intact in income and transfer fee
   // Income nominal.
   await page.getByRole("link", { name: "Tambah catatan" }).click();
   await page.getByLabel("Jenis transaksi").selectOption("income");
-  await page.getByLabel("Judul", { exact: true }).fill("Gaji uji privasi");
+  await fillJudul(page, "Gaji uji privasi");
   await page
     .getByLabel("Kategori", { exact: true })
     .selectOption({ label: "Gaji" });
@@ -979,7 +981,7 @@ test("privacy toggle keeps separator selection intact in income and transfer fee
   await page.getByRole("link", { name: "Tambah catatan" }).click();
   await page.getByLabel("Jenis transaksi").selectOption("transfer");
   await page.getByLabel("Nominal", { exact: true }).fill("500000");
-  await page.getByLabel("Judul").fill("Transfer uji privasi");
+  await fillJudul(page, "Transfer uji privasi");
   await page
     .getByLabel("Rekening tujuan")
     .selectOption({ label: "Tujuan sintetis" });
@@ -1088,7 +1090,7 @@ test("a no-op Delete at the end does not turn a later fractional replacement int
   const retry = page.getByLabel("Nominal", { exact: true });
   await replaceWithoutMetadata(retry, "1250");
   await expect(retry).toHaveValue("1.250");
-  await page.getByLabel("Judul", { exact: true }).fill("Belanja uji nominal");
+  await fillJudul(page, "Belanja uji nominal");
   await page
     .getByLabel("Kategori", { exact: true })
     .selectOption({ label: "Belanja" });
@@ -1205,7 +1207,7 @@ test("a stale capture from the amount field is not used for the transfer fee", a
   await page.getByRole("link", { name: "Tambah catatan" }).click();
   await page.getByLabel("Jenis transaksi").selectOption("transfer");
   await page.getByLabel("Nominal", { exact: true }).fill("500000");
-  await page.getByLabel("Judul").fill("Transfer uji stale");
+  await fillJudul(page, "Transfer uji stale");
   await page
     .getByLabel("Rekening tujuan")
     .selectOption({ label: "Tujuan sintetis" });
