@@ -1,6 +1,6 @@
 # KasFlow — Rencana implementasi per fase dan PR
 
-Status per 15 Desember 2026 · Repo GitHub [coretail/kasflow](https://github.com/coretail/kasflow) sudah ada dan workspace lokal berada di D:\kasflow. Commit `1febde7 init: kasflow project` mendarat langsung di `main` dan sudah memuat seluruh isi PR-01; perubahan tersebut tidak masuk lewat PR. Rencana Fase 1 dan seterusnya belum dikerjakan. Nomor PR adalah ID rencana, nomor aktual mengikuti GitHub.
+Status per 15 Desember 2026 · Repo GitHub [coretail/kasflow](https://github.com/coretail/kasflow) sudah ada; PR-01 telah ter-merge. PR-02 sedang dikerjakan di branch `chore/vite-ci` untuk scaffold React, Vite, TypeScript strict dan tooling CI. Fase 1 dan seterusnya belum dikerjakan. Nomor PR dalam tabel adalah ID rencana, nomor aktual mengikuti GitHub.
 
 Acuan perilaku ada di [spec.md](spec.md) dan acuan tampilan di [DESIGN.md](DESIGN.md). Usulan awal menggunakan GitHub private dengan nama kasflow, npm, GitHub Actions dan hosting statis HTTPS dengan layanan terjadwal untuk harga publik. Nama pemilik, visibilitas, URL produksi dan provider ditetapkan saat eksekusi. Rilis MVP selesai pada Fase 7 dengan 25 PR. Tiga PR berikutnya opsional.
 
@@ -22,7 +22,7 @@ Acuan perilaku ada di [spec.md](spec.md) dan acuan tampilan di [DESIGN.md](DESIG
 
 Identitas commit, status `gh auth` dan akun tujuan dari checklist awal tidak diverifikasi untuk PR ini; tidak diperlukan untuk mengulang inisialisasi repo.
 
-Langkah di atas berlaku untuk inisialisasi awal dan selesai atau tidak lagi berlaku bagi workspace ini. Bukti PR-01 yang masih tertunda: run CI pertamanya belum diverifikasi; uji fixture tautan rusak dikerjakan dalam PR hygiene ini.
+Langkah di atas berlaku untuk inisialisasi awal dan selesai atau tidak lagi berlaku bagi workspace ini. Bukti PR-01: check CI dan uji tautan rusak lulus pada PR #1 sebelum merge.
 
 ```powershell
 git init -b main
