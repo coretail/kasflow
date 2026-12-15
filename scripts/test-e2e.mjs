@@ -99,30 +99,37 @@ async function assertPreviewPortIsFree() {
 }
 
 let exitCode = 1;
-try {
-  await assertPreviewPortIsFree();
-  preview = startPreview();
-  preview.on("error", (error) => {
-    console.error("Could not start npm run preview:", error);
-  });
-  await waitForPreview();
+async function runPlaywright(env = process.env) {
   const testRun = spawn(
     process.execPath,
     [playwrightCli, "test", ...process.argv.slice(2)],
-    {
-      env: { ...process.env, KASFLOW_E2E_EXTERNAL_SERVER: "1" },
-      stdio: "inherit",
-      windowsHide: true,
-    },
+    { env, stdio: "inherit", windowsHide: true },
   );
-  exitCode = await new Promise((resolve, reject) => {
+  return new Promise((resolve, reject) => {
     testRun.once("error", reject);
     testRun.once("exit", (code) => resolve(code ?? 1));
   });
-} catch (error) {
-  console.error(error);
-} finally {
-  await stopPreview();
+}
+
+if (!isWindows) {
+  exitCode = await runPlaywright();
+} else {
+  try {
+    await assertPreviewPortIsFree();
+    preview = startPreview();
+    preview.on("error", (error) => {
+      console.error("Could not start npm run preview:", error);
+    });
+    await waitForPreview();
+    exitCode = await runPlaywright({
+      ...process.env,
+      KASFLOW_E2E_EXTERNAL_SERVER: "1",
+    });
+  } catch (error) {
+    console.error(error);
+  } finally {
+    if (preview) await stopPreview();
+  }
 }
 
 process.exitCode = exitCode;
