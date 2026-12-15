@@ -1,0 +1,109 @@
+import {
+  CalendarClock,
+  Coins,
+  Eye,
+  EyeOff,
+  House,
+  List,
+  Plus,
+  Settings,
+  Wallet,
+} from "lucide-react";
+import { useEffect, useRef } from "react";
+import { NavLink, Outlet, useLocation } from "react-router";
+import { usePreferences } from "./preferences/preferences";
+
+const menu = [
+  { to: "/", label: "Beranda", Icon: House },
+  { to: "/riwayat", label: "Riwayat", Icon: List },
+  { to: "/baru", label: "Tambah catatan", shortLabel: "Tambah", Icon: Plus },
+  { to: "/tagihan", label: "Tagihan", Icon: CalendarClock },
+  { to: "/emas", label: "Tabungan emas", Icon: Coins, desktopOnly: true },
+  {
+    to: "/pengaturan",
+    label: "Pengaturan",
+    shortLabel: "Atur",
+    Icon: Settings,
+  },
+];
+
+export default function AppShell() {
+  const { hideAmounts, toggleAmounts } = usePreferences();
+  const { pathname } = useLocation();
+  const previousPath = useRef(pathname);
+  const main = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    if (previousPath.current !== pathname) {
+      previousPath.current = pathname;
+      main.current?.focus();
+      window.scrollTo(0, 0);
+    }
+  }, [pathname]);
+
+  return (
+    <div className="app-shell">
+      <a
+        className="skip-link"
+        href="#konten"
+        onClick={(event) => {
+          event.preventDefault();
+          main.current?.focus();
+        }}
+      >
+        Lewati ke konten
+      </a>
+      <header className="app-header">
+        <div className="header-inner">
+          <div className="brand">
+            <Wallet size={23} aria-hidden="true" />
+            <span>KasFlow</span>
+          </div>
+          <button
+            type="button"
+            className="control"
+            aria-pressed={hideAmounts}
+            onClick={toggleAmounts}
+          >
+            {hideAmounts ? (
+              <EyeOff size={18} aria-hidden="true" />
+            ) : (
+              <Eye size={18} aria-hidden="true" />
+            )}
+            Sembunyikan nominal
+          </button>
+        </div>
+      </header>
+      <nav aria-label="Navigasi utama" className="app-nav">
+        {menu.map(({ to, label, shortLabel, Icon, desktopOnly }) => (
+          <NavLink
+            key={to}
+            to={to}
+            end={to === "/"}
+            aria-label={label}
+            className={`nav-link ${desktopOnly ? "nav-desktop-only" : ""} ${to === "/baru" ? "nav-create" : ""}`}
+          >
+            <Icon size={21} aria-hidden="true" />
+            {shortLabel ? (
+              <>
+                <span className="nav-short-label">{shortLabel}</span>
+                <span className="nav-long-label">{label}</span>
+              </>
+            ) : (
+              label
+            )}
+          </NavLink>
+        ))}
+      </nav>
+      <main
+        id="konten"
+        className="app-main"
+        tabIndex={-1}
+        ref={main}
+        aria-labelledby="page-title"
+      >
+        <Outlet />
+      </main>
+    </div>
+  );
+}
