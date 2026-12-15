@@ -3,14 +3,28 @@ import { Link } from "react-router";
 import AccountsPanel from "./accounts/AccountsPanel";
 import { useProfile } from "./accounts/profile-context";
 import Nominal from "./Nominal";
+import { reportPeriod, todayInJakarta } from "./domain/calendar";
+import { periodCashFlow } from "./domain/cash-flow";
 import PageTitle from "./PageTitle";
 import { usePreferences, type Theme } from "./preferences/preferences";
+import { DailyRows } from "./transactions/TransactionPages";
 
 export function HomePage() {
   const { state } = useProfile();
   const { hideAmounts } = usePreferences();
   const profile = state.status === "ready" ? state.profile : undefined;
   const balance = profile?.settings ? profile.balances.total : null;
+  let net: number | null = null;
+  if (profile?.settings) {
+    try {
+      net = periodCashFlow(
+        profile.transactions,
+        reportPeriod("monthly", todayInJakarta(new Date())),
+      ).net;
+    } catch (error) {
+      if (!(error instanceof RangeError)) throw error;
+    }
+  }
   return (
     <>
       <PageTitle title="Beranda" />
@@ -50,7 +64,20 @@ export function HomePage() {
           aria-labelledby="transaksi-title"
         >
           <h2 id="transaksi-title">Transaksi terbaru</h2>
-          <p>Belum ada transaksi.</p>
+          {profile?.settings ? (
+            <>
+              <p>Arus kas bersih bulan ini</p>
+              <Nominal value={net} signed />
+              <DailyRows profile={profile} limit={5} />
+              {profile.transactions.length > 0 && (
+                <Link className="text-link" to="/riwayat">
+                  Lihat semua transaksi
+                </Link>
+              )}
+            </>
+          ) : (
+            <p>Belum ada transaksi.</p>
+          )}
         </section>
       </div>
     </>

@@ -30,7 +30,8 @@ const menu = [
 
 export default function AppShell() {
   const { hideAmounts, toggleAmounts } = usePreferences();
-  const { pathname } = useLocation();
+  const { pathname, state } = useLocation();
+  const notice = typeof state?.notice === "string" ? state.notice : "";
   const previousPath = useRef(pathname);
   const main = useRef<HTMLElement>(null);
 
@@ -80,6 +81,7 @@ export default function AppShell() {
           <NavLink
             key={to}
             to={to}
+            state={to === "/baru" ? { returnTo: pathname } : undefined}
             end={to === "/"}
             aria-label={label}
             className={`nav-link ${desktopOnly ? "nav-desktop-only" : ""} ${to === "/baru" ? "nav-create" : ""}`}
@@ -104,6 +106,11 @@ export default function AppShell() {
         aria-labelledby="page-title"
       >
         <StorageStatus />
+        {notice && (
+          <p className="cash-notice" role="status">
+            {notice}
+          </p>
+        )}
         <Outlet />
       </main>
     </div>

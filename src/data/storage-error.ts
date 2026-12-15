@@ -4,6 +4,10 @@ const messages = {
   invalid: "Data tidak valid. Periksa kembali isian Anda.",
   stale: "Data sudah berubah. Muat ulang sebelum menyimpan kembali.",
   duplicate: "Data dengan identitas yang sama sudah ada.",
+  "category-name": "Isi nama kategori.",
+  "category-duplicate":
+    "Nama kategori sudah dipakai untuk jenis ini, termasuk dalam arsip.",
+  "category-system": "Kategori sistem tidak dapat diubah atau diarsipkan.",
   "profile-exists":
     "Profil sudah dibuat. Buka Pengaturan untuk mengelola rekening.",
   "profile-required": "Mulai dari saldo awal sebelum menambah rekening.",
