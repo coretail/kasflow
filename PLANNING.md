@@ -1,6 +1,6 @@
 # KasFlow — Rencana implementasi per fase dan PR
 
-Status awal per 15 Desember 2026 · Belum ada repo Git lokal di workspace. Semua pekerjaan di bawah masih direncanakan. Nomor PR adalah ID rencana, nomor aktual mengikuti GitHub.
+Status per 15 Desember 2026 · Repo GitHub [coretail/kasflow](https://github.com/coretail/kasflow) sudah ada dan workspace lokal berada di D:\kasflow. Commit `1febde7 init: kasflow project` mendarat langsung di `main` dan sudah memuat seluruh isi PR-01; perubahan tersebut tidak masuk lewat PR. Rencana Fase 1 dan seterusnya belum dikerjakan. Nomor PR adalah ID rencana, nomor aktual mengikuti GitHub.
 
 Acuan perilaku ada di [spec.md](spec.md) dan acuan tampilan di [DESIGN.md](DESIGN.md). Usulan awal menggunakan GitHub private dengan nama kasflow, npm, GitHub Actions dan hosting statis HTTPS dengan layanan terjadwal untuk harga publik. Nama pemilik, visibilitas, URL produksi dan provider ditetapkan saat eksekusi. Rilis MVP selesai pada Fase 7 dengan 25 PR. Tiga PR berikutnya opsional.
 
@@ -15,10 +15,14 @@ Acuan perilaku ada di [spec.md](spec.md) dan acuan tampilan di [DESIGN.md](DESIG
 
 ### Langkah awal sebelum PR pertama
 
-- [ ] Cek isi D:\kasflow termasuk file tersembunyi, git status, git remote -v jika sudah ada Git, identitas commit, gh auth status dan akun tujuan. Pastikan tidak ada repo induk atau remote bernama sama yang akan tertimpa. Jika ada, verifikasi kepemilikan dan riwayat sebelum menghubungkan.
-- [ ] Untuk folder yang belum menjadi repo, jalankan git init -b main. Buat .gitignore untuk node_modules, dist, coverage, hasil Playwright, .env lokal, backup, ekspor keuangan dan konfigurasi editor pribadi. Pertahankan .vscode/extensions.json lokal sampai ditinjau.
-- [ ] Stage hanya .gitignore, spec.md, DESIGN.md dan PLANNING.md. Periksa git diff --cached dan buat commit awal dokumen. Commit ini menyediakan basis perbandingan PR pertama.
-- [ ] Setelah akun dan visibilitas ditetapkan, buat repo kosong dan push main. Contoh PowerShell untuk repo private baru di akun aktif setelah semua pemeriksaan di atas lulus.
+- [x] Pemeriksaan isi folder, file tersembunyi, status Git dan remote dilakukan; repo terhubung ke `https://github.com/coretail/kasflow`.
+- [x] Git sudah diinisialisasi dan aturan `.gitignore` untuk artefak lokal, backup serta ekspor sudah ada pada commit init.
+- [x] Commit `1febde7 init: kasflow project` dibuat langsung ke `main`; isinya mencakup dokumen dan seluruh isi PR-01, bukan hanya dokumen seperti rencana staging awal.
+- [x] Repo GitHub dan branch remote `main` sudah ada. Langkah membuat repo kosong dan push awal tidak berlaku lagi. Pilihan visibilitas tetap keputusan pemilik.
+
+Identitas commit, status `gh auth` dan akun tujuan dari checklist awal tidak diverifikasi untuk PR ini; tidak diperlukan untuk mengulang inisialisasi repo.
+
+Langkah di atas berlaku untuk inisialisasi awal dan selesai atau tidak lagi berlaku bagi workspace ini. Bukti PR-01 yang masih tertunda: run CI pertamanya belum diverifikasi; uji fixture tautan rusak dikerjakan dalam PR hygiene ini.
 
 ```powershell
 git init -b main
