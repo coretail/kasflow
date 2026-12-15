@@ -128,22 +128,37 @@ describe("useBeforeInputSelection lifecycle", () => {
     expect(latestConsume?.(input)).toBeUndefined();
   });
 
-  it("expires a capture that no input event consumed (no-op edit)", async () => {
+  it("expires a capture that no input event consumed (no-op edit)", () => {
     render(<Harness />);
     const input = nominalInput();
     input.value = "12.500";
     input.setSelectionRange(6, 6);
     // A real Delete at the end fires beforeinput but produces no input
-    // event and no value change; the capture must not survive it.
+    // event and no value change; ending the gesture discards the capture.
     fireBeforeInput(input);
-    // No input event follows (the no-op edit): once the next macrotask
-    // runs, the capture must be gone.
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    input.dispatchEvent(new Event("keyup", { bubbles: true }));
     expect(latestConsume?.(input)).toBeUndefined();
     // A later genuine capture still works.
     input.setSelectionRange(2, 3);
     fireBeforeInput(input);
     expect(latestConsume?.(input)).toEqual({ start: 2, end: 3 });
+  });
+
+  it("discards a capture at the next gesture boundary or focus loss", () => {
+    render(<Harness />);
+    const input = nominalInput();
+    input.setSelectionRange(1, 2);
+    fireBeforeInput(input);
+    input.dispatchEvent(new Event("keydown", { bubbles: true }));
+    expect(latestConsume?.(input)).toBeUndefined();
+
+    fireBeforeInput(input);
+    input.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    expect(latestConsume?.(input)).toBeUndefined();
+
+    fireBeforeInput(input);
+    input.dispatchEvent(new Event("focusout", { bubbles: true }));
+    expect(latestConsume?.(input)).toBeUndefined();
   });
 
   it("does not hand a capture to a different field", () => {

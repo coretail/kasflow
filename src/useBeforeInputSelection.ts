@@ -18,19 +18,20 @@ import {
  * native event always fires before the mutation with the pre-edit
  * selection intact.
  *
- * A capture is bound to the exact input element it came from and expires
- * at the next macrotask after the `beforeinput` that produced it. The
- * browser dispatches the matching `input` event as the immediately
- * following user-interaction task — before any timer scheduled from the
- * `beforeinput` handler can fire — so a legitimate capture is still
- * available when the change handler consumes it. A `beforeinput` that
- * changes nothing — Delete at the end of the text, Backspace at the
- * start, or a cancelled edit — produces no `input` event, and its
- * capture is discarded by that timer before any later, unrelated edit
- * can mistake it for deletion evidence. (A microtask expiry would be
- * too eager: Chromium runs `beforeinput` and `input` as separate tasks
- * with a microtask checkpoint between them.) Consuming with a different
- * input discards the capture instead of handing it across fields.
+ * A capture is bound to the exact input element it came from and to the
+ * single edit operation that produced it. The browser dispatches the
+ * matching `input` event as part of that same operation — after
+ * `beforeinput` and before the gesture ends (`keyup`, or the next
+ * `keydown`/`pointerdown` starting a new operation) — so a legitimate
+ * capture is still available when the change handler consumes it. A
+ * `beforeinput` that changes nothing — Delete at the end of the text,
+ * Backspace at the start, or a cancelled edit — produces no `input`
+ * event, and the capture is discarded when the gesture ends (or the
+ * field loses focus) before any later, unrelated edit can mistake it
+ * for deletion evidence. (Expiring on a timer or microtask would race
+ * the browser's own task ordering between `beforeinput` and `input`.)
+ * Consuming with a different input discards the capture instead of
+ * handing it across fields.
  *
  * The listener follows the form element's identity through a callback
  * ref: the returned `attachForm` must be used as the form's `ref`. The
@@ -67,30 +68,35 @@ export function useBeforeInputSelection(
 
   useEffect(() => {
     if (!formElement) return;
+    const fromMoneyInput = (event: Event) =>
+      event.target instanceof HTMLInputElement &&
+      event.target.hasAttribute("data-money-input");
     const handler = (event: Event) => {
       const input = event.target;
       if (!(input instanceof HTMLInputElement)) return;
       if (!input.hasAttribute("data-money-input")) return;
-      if (input.selectionStart === null || input.selectionEnd === null) {
-        captured.current = null;
-        return;
-      }
-      const capture = {
-        input,
-        start: input.selectionStart,
-        end: input.selectionEnd,
-      };
-      captured.current = capture;
-      // Expire at the next macrotask unless this capture is consumed or
-      // replaced first; the identity check keeps a stale timer from
-      // clearing a newer capture.
-      setTimeout(() => {
-        if (captured.current === capture) captured.current = null;
-      }, 0);
+      captured.current =
+        input.selectionStart !== null && input.selectionEnd !== null
+          ? { input, start: input.selectionStart, end: input.selectionEnd }
+          : null;
+    };
+    // A new gesture (keydown/pointerdown) supersedes any unconsumed
+    // capture, and the end of a gesture (keyup, focus leaving the field)
+    // discards it if no input event consumed it — e.g. a no-op Delete.
+    const discard = (event: Event) => {
+      if (fromMoneyInput(event)) captured.current = null;
     };
     formElement.addEventListener("beforeinput", handler);
+    formElement.addEventListener("keydown", discard);
+    formElement.addEventListener("keyup", discard);
+    formElement.addEventListener("pointerdown", discard);
+    formElement.addEventListener("focusout", discard);
     return () => {
       formElement.removeEventListener("beforeinput", handler);
+      formElement.removeEventListener("keydown", discard);
+      formElement.removeEventListener("keyup", discard);
+      formElement.removeEventListener("pointerdown", discard);
+      formElement.removeEventListener("focusout", discard);
       captured.current = null;
     };
   }, [formElement]);

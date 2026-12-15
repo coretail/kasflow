@@ -18,10 +18,13 @@ async function openExpenseForm(page: Page) {
   await page.getByLabel("Kategori", { exact: true }).selectOption({
     label: "Belanja",
   });
-  await page.getByLabel("Judul", { exact: true }).fill("Belanja uji nominal");
-  await expect(page.getByLabel("Judul", { exact: true })).toHaveValue(
-    "Belanja uji nominal",
-  );
+  const title = page.getByLabel("Judul", { exact: true });
+  await expect(async () => {
+    await title.fill("Belanja uji nominal");
+    await expect(title).toHaveValue("Belanja uji nominal", {
+      timeout: 1_000,
+    });
+  }).toPass({ timeout: 10_000 });
   return amount;
 }
 
