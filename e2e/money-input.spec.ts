@@ -13,11 +13,16 @@ async function setupProfile(page: Page, openingBalance = "1000000") {
 
 async function openExpenseForm(page: Page) {
   await page.getByRole("link", { name: "Tambah catatan" }).click();
-  await page.getByLabel("Judul", { exact: true }).fill("Belanja uji nominal");
+  const amount = page.getByLabel("Nominal", { exact: true });
+  await expect(amount).toBeVisible();
   await page.getByLabel("Kategori", { exact: true }).selectOption({
     label: "Belanja",
   });
-  return page.getByLabel("Nominal", { exact: true });
+  await page.getByLabel("Judul", { exact: true }).fill("Belanja uji nominal");
+  await expect(page.getByLabel("Judul", { exact: true })).toHaveValue(
+    "Belanja uji nominal",
+  );
+  return amount;
 }
 
 /**
@@ -83,7 +88,7 @@ test("preserves a fraction typed digit by digit and refuses to save it", async (
 }) => {
   await setupProfile(page);
   const amount = await openExpenseForm(page);
-  await amount.pressSequentially("12.50");
+  await amount.pressSequentially("12.50", { delay: 25 });
   await expect(amount).toHaveValue("12.50");
   await page.getByRole("button", { name: "Simpan transaksi" }).click();
   await expect(page.getByRole("alert")).toContainText("tanpa pecahan");
@@ -147,7 +152,7 @@ test("rejects a fractional transfer fee typed by digit but accepts a zero fee", 
     .getByLabel("Rekening tujuan")
     .selectOption({ label: "Tujuan sintetis" });
   const fee = page.getByLabel("Biaya transfer (opsional)", { exact: true });
-  await fee.pressSequentially("12.50");
+  await fee.pressSequentially("12.50", { delay: 25 });
   await expect(fee).toHaveValue("12.50");
   await page.getByRole("button", { name: "Simpan transaksi" }).click();
   await expect(page.getByRole("alert")).toContainText("biaya Rupiah");
@@ -170,8 +175,9 @@ test("preserves a fractional opening balance while accepting a negative one", as
   await page.getByRole("button", { name: "Tambah rekening" }).click();
   await page.getByLabel("Nama rekening").fill("Dompet uji");
   const amount = page.getByLabel("Saldo awal (Rp)", { exact: true });
-  await amount.fill("");
-  await amount.pressSequentially("12.50");
+  await amount.click();
+  await page.keyboard.press("Control+A");
+  await amount.pressSequentially("12.50", { delay: 25 });
   await expect(amount).toHaveValue("12.50");
   await page.getByRole("button", { name: "Simpan rekening" }).click();
   await expect(page.getByRole("alert")).toContainText("tanpa pecahan");

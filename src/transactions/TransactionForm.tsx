@@ -116,6 +116,9 @@ export function TransactionForm({
   const form = useRef<HTMLFormElement>(null);
   const amountField = useRef<HTMLInputElement>(null);
   const consumeSelectionBefore = useBeforeInputSelection(form);
+  // Only the newest caret-restoration frame may move the caret; a frame
+  // scheduled by an earlier keystroke must not yank it back mid-typing.
+  const caretFrame = useRef(0);
   // Reactive reference date for maxima and forecasts. The draft date itself
   // is user-owned state and is never overwritten when the day rolls over;
   // save() below still validates against the actual date at commit time.
@@ -164,8 +167,9 @@ export function TransactionForm({
       selectionBefore: consumeSelectionBefore(),
     });
     change(field, next.text);
+    const frame = ++caretFrame.current;
     requestAnimationFrame(() => {
-      if (document.activeElement === control)
+      if (frame === caretFrame.current && document.activeElement === control)
         control.setSelectionRange(next.caret, next.caret);
     });
   }

@@ -62,6 +62,7 @@ export default function AccountForm({
   const formRef = useRef<HTMLFormElement>(null);
   const confirmRef = useRef<HTMLHeadingElement>(null);
   const consumeSelectionBefore = useBeforeInputSelection(formRef);
+  const caretFrame = useRef(0);
 
   function change(field: keyof AccountDraft, value: string) {
     currentOperation.current = null;
@@ -126,8 +127,12 @@ export default function AccountForm({
           selectionBefore: consumeSelectionBefore(),
         });
         change(field, next.text);
+        const frame = ++caretFrame.current;
         requestAnimationFrame(() => {
-          if (document.activeElement === control)
+          if (
+            frame === caretFrame.current &&
+            document.activeElement === control
+          )
             control.setSelectionRange(next.caret, next.caret);
         });
       },
