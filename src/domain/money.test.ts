@@ -59,19 +59,88 @@ function applyEdit(
     previous: displayed,
     raw,
     caret: caret + inserted.length,
+    selectionBefore: { start: caret, end: caret },
     ...edit,
   });
 }
 
 /** Simulates Backspace deleting the character before `caret`. */
-function backspace(displayed: string, caret: number) {
-  const raw = displayed.slice(0, caret - 1) + displayed.slice(caret);
+function backspace(displayed: string, caret: number, signed = false) {
+  const raw =
+    caret === 0
+      ? displayed
+      : displayed.slice(0, caret - 1) + displayed.slice(caret);
   return formatRupiahInput({
     previous: displayed,
     raw,
-    caret: caret - 1,
+    caret: caret === 0 ? 0 : caret - 1,
     inputType: "deleteContentBackward",
     data: null,
+    signed,
+    selectionBefore: { start: caret, end: caret },
+  });
+}
+
+/** Simulates Delete removing the character at `caret`. */
+function forwardDelete(displayed: string, caret: number, signed = false) {
+  const raw =
+    caret >= displayed.length
+      ? displayed
+      : displayed.slice(0, caret) + displayed.slice(caret + 1);
+  return formatRupiahInput({
+    previous: displayed,
+    raw,
+    caret,
+    inputType: "deleteContentForward",
+    data: null,
+    signed,
+    selectionBefore: { start: caret, end: caret },
+  });
+}
+
+/** Simulates replacing `displayed[start:end]` with `replacement`. */
+function replaceRange(
+  displayed: string,
+  start: number,
+  end: number,
+  replacement: string,
+  edit: Omit<
+    RupiahInputEdit,
+    "previous" | "raw" | "caret" | "selectionBefore"
+  > = {},
+  signed = false,
+) {
+  const raw = displayed.slice(0, start) + replacement + displayed.slice(end);
+  return formatRupiahInput({
+    previous: displayed,
+    raw,
+    caret: start + replacement.length,
+    signed,
+    selectionBefore: { start, end },
+    ...edit,
+  });
+}
+
+/** Simulates deleting the selection `displayed[start:end]`. */
+function deleteRange(
+  displayed: string,
+  start: number,
+  end: number,
+  direction: "backward" | "forward",
+  signed = false,
+) {
+  const raw = displayed.slice(0, start) + displayed.slice(end);
+  return formatRupiahInput({
+    previous: displayed,
+    raw,
+    caret: start,
+    inputType:
+      direction === "backward"
+        ? "deleteContentBackward"
+        : "deleteContentForward",
+    data: null,
+    signed,
+    selectionBefore: { start, end },
   });
 }
 
@@ -145,6 +214,123 @@ it("handles a signed opening balance without converting fractions", () => {
   expect(parseRupiah(typeSequentially("-12500", true).text)).toBe(-12_500);
   expect(typeSequentially("-12.50", true).text).toBe("-12.50");
   expect(typeSequentially("-0", true).text).toBe("-0");
+});
+
+it("preserves shorter replacements without inputType instead of reading them as deletions", () => {
+  // Regression: a shorter replacement used to be classified by length as a
+  // deletion, so 1.000.000 replaced by 12.50 was regrouped to 1.250.
+  for (const raw of ["12.50", "12,50", "1.2.3", "1.000,50"]) {
+    const result = replaceRange("1.000.000", 0, 9, raw);
+    expect(result.text).toBe(raw);
+    expect(result.caret).toBe(raw.length);
+    expect(() => parseRupiah(result.text)).toThrow(RangeError);
+  }
+  const signed = replaceRange("1.000.000", 0, 9, "-12.50", {}, true);
+  expect(signed.text).toBe("-12.50");
+  expect(() => parseRupiah(signed.text)).toThrow(RangeError);
+  // Valid shorter replacements still regroup and parse.
+  expect(replaceRange("1.000.000", 0, 9, "1250").text).toBe("1.250");
+  expect(replaceRange("1.000.000", 0, 9, "1.250").text).toBe("1.250");
+  expect(replaceRange("1.000.000", 0, 9, "0").text).toBe("0");
+  expect(replaceRange("-1.000.000", 0, 10, "-1250", {}, true).text).toBe(
+    "-1.250",
+  );
+  expect(
+    parseRupiah(replaceRange("-1.000.000", 0, 10, "-1250", {}, true).text),
+  ).toBe(-1250);
+});
+
+it("classifies replacements by text diff across lengths and metadata shapes", () => {
+  // Same-length replacement without metadata.
+  expect(replaceRange("1.250", 2, 5, "50.").text).toBe("1.50.");
+  // Longer replacement without metadata.
+  expect(replaceRange("125", 0, 3, "12.50").text).toBe("12.50");
+  // Partial shorter replacement without metadata.
+  expect(replaceRange("12.500", 3, 6, "50").text).toBe("12.50");
+  // Paste metadata replacing a valid amount with a fraction.
+  expect(
+    replaceRange("1.000.000", 0, 9, "12.50", {
+      inputType: "insertFromPaste",
+      data: null,
+    }).text,
+  ).toBe("12.50");
+  // Neither a pure insertion nor a pure deletion: both sides of the diff
+  // changed, so the text must be preserved rather than regrouped.
+  expect(
+    formatRupiahInput({ previous: "1.250", raw: "12.5", caret: 4 }).text,
+  ).toBe("12.5");
+  // Out-of-range replacement is preserved, never rounded into range.
+  const overflow = replaceRange("1.000.000", 0, 9, "9007199254740992");
+  expect(overflow.text).toBe("9007199254740992");
+  expect(() => parseRupiah(overflow.text)).toThrow(RangeError);
+});
+
+it("does not trap Delete or Backspace on a thousand separator", () => {
+  // | marks the caret. Forward deleting the separator deletes the digit
+  // to its right; backward deleting it deletes the digit to its left.
+  expect(forwardDelete("1.250", 1)).toEqual({ text: "150", caret: 1 });
+  expect(backspace("1.250", 2)).toEqual({ text: "250", caret: 0 });
+  expect(forwardDelete("12.500", 2)).toEqual({ text: "1.200", caret: 3 });
+  expect(backspace("12.500", 3)).toEqual({ text: "1.500", caret: 1 });
+  expect(forwardDelete("1.000.000", 5)).toEqual({ text: "100.000", caret: 5 });
+  expect(backspace("1.000.000", 6)).toEqual({ text: "100.000", caret: 3 });
+  expect(forwardDelete("-1.250", 2, true)).toEqual({
+    text: "-150",
+    caret: 2,
+  });
+  expect(backspace("-1.250", 3, true)).toEqual({ text: "-250", caret: 1 });
+});
+
+it("deletes middle digits and keeps deleting on repeated presses", () => {
+  expect(forwardDelete("1.250", 3)).toEqual({ text: "120", caret: 2 });
+  expect(backspace("1.250", 4)).toEqual({ text: "120", caret: 2 });
+
+  let forward = { text: "1.250", caret: 1 };
+  forward = forwardDelete(forward.text, forward.caret);
+  expect(forward).toEqual({ text: "150", caret: 1 });
+  forward = forwardDelete(forward.text, forward.caret);
+  expect(forward).toEqual({ text: "10", caret: 1 });
+  forward = forwardDelete(forward.text, forward.caret);
+  expect(forward).toEqual({ text: "1", caret: 1 });
+  // Nothing deletable to the right: value and caret stay put.
+  forward = forwardDelete(forward.text, forward.caret);
+  expect(forward).toEqual({ text: "1", caret: 1 });
+
+  let backward = backspace("1.250", 2);
+  expect(backward).toEqual({ text: "250", caret: 0 });
+  backward = backspace(backward.text, backward.caret);
+  expect(backward).toEqual({ text: "250", caret: 0 });
+});
+
+it("deletes selections across separators and can empty the field", () => {
+  expect(deleteRange("12.500", 1, 4, "backward")).toEqual({
+    text: "100",
+    caret: 1,
+  });
+  expect(deleteRange("1.250", 0, 5, "backward")).toEqual({
+    text: "",
+    caret: 0,
+  });
+  expect(deleteRange("1.250", 0, 5, "forward")).toEqual({
+    text: "",
+    caret: 0,
+  });
+  // Deleting the sign together with a digit keeps the remaining digits.
+  expect(deleteRange("-1.250", 0, 2, "backward", true)).toEqual({
+    text: "250",
+    caret: 0,
+  });
+  // A selection replaced by new text is judged as the new text alone.
+  expect(replaceRange("1.250", 0, 5, "500").text).toBe("500");
+  expect(replaceRange("1.250", 0, 5, "").text).toBe("");
+});
+
+it("moves across a separator conservatively when delete direction is unknowable", () => {
+  // No inputType and no captured selection: the value must not change,
+  // and the caret moves across the separator instead of staying trapped.
+  expect(
+    formatRupiahInput({ previous: "1.250", raw: "1250", caret: 1 }),
+  ).toEqual({ text: "1.250", caret: 2 });
 });
 
 it("infers the edit when the browser does not report inputType", () => {
