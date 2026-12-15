@@ -11,6 +11,7 @@ Aplikasi membuka database IndexedDB `kasflow` melalui repository. Pembacaan prof
 - Nilai opsional disimpan sebagai `null`. IndexedDB tidak memasukkan `null` ke indeks, jadi filter nilai kosong harus membaca record dan membandingkan field tersebut. Store `settings` mempertahankan ID UUID dengan indeks unik `scope` untuk satu record lokal.
 - Onboarding membuat setelan, rekening pertama, dan kategori bawaan dalam satu commit. Rekening arsip tetap tersimpan beserta riwayatnya. Koreksi memeriksa revision dan memastikan saldo yang dikonfirmasi masih cocok dengan hasil hitung terbaru.
 - Pencatatan kewajiban (utang/PayLater) membuat kontrak, jadwal cicilan, dan pencairan `loan_in` dalam satu commitWith; utang lama dan PayLater tidak membuat mutasi kas. Edit dan hapus kontrak membaca ulang kontrak, jadwal, pencairan, dan pembayaran dalam transaksi tulis yang sama, menolak struktur yang sudah memiliki pembayaran, dan membalik pencairan tanpa transaksi kompensasi.
+- Pembayaran tagihan menyimpan satu transaksi `repayment` dan satu record `payments` secara atomik. Alokasi pembayaran ke cicilan selalu dihitung ulang dari kontrak, jadwal, dan seluruh repayment terkait (terurut tanggal, createdAt, lalu ID); tidak ada angka alokasi yang disimpan. Nominal, rekening, dan tanggal pembayaran berasal dari transaksi `repayment`.
 
 ## Versi dan pengujian pemulihan
 

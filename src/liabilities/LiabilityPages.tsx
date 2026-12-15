@@ -15,6 +15,7 @@ import {
   deleteLiability,
   findLoanIn,
   liabilityImpacts,
+  obligationStatusLabels,
   summarizeLiability,
   type LiabilitySummary,
 } from "./liabilities";
@@ -127,12 +128,6 @@ export function BillsPage() {
   );
 }
 
-function installmentStatus(remaining: number, amount: number) {
-  if (remaining === 0) return "Lunas";
-  if (remaining < amount) return "Sebagian";
-  return "Belum lunas";
-}
-
 function DeleteSection({
   profile,
   summary,
@@ -200,10 +195,23 @@ function DeleteSection({
 
   if (hasPayments) {
     return (
-      <p>
-        Tagihan ini sudah memiliki pembayaran. Struktur tagihan terkunci;
-        batalkan pembayaran terkait sebelum mengubah atau menghapusnya.
-      </p>
+      <>
+        <p>
+          Batalkan pembayaran terkait sebelum mengubah jadwal. Struktur tagihan
+          terkunci selama masih ada pembayaran; hanya pihak dan judul yang dapat
+          diubah.
+        </p>
+        {!hideAmounts && (
+          <div className="account-actions">
+            <Link
+              className="control"
+              to={`/tagihan/${summary.liability.id}/ubah`}
+            >
+              Ubah tagihan
+            </Link>
+          </div>
+        )}
+      </>
     );
   }
   return (
@@ -264,10 +272,17 @@ function BillDetail({
   profile: Profile;
   summary: LiabilitySummary;
 }) {
-  const { liability, loanIn, paid, remaining, allocations } = summary;
+  const { liability, loanIn, paid, remaining, result } = summary;
+  const { hideAmounts } = usePreferences();
   const disbursementAccount = loanIn
     ? profile.accounts.find(({ id }) => id === loanIn.accountId)
     : undefined;
+  const paymentHistory = result.payments.toSorted(
+    (a, b) =>
+      b.transaction.date.localeCompare(a.transaction.date) ||
+      b.transaction.createdAt.localeCompare(a.transaction.createdAt) ||
+      b.payment.id.localeCompare(a.payment.id),
+  );
   return (
     <section className="panel cash-editor" aria-label="Rincian tagihan">
       <h2>{liability.title}</h2>
@@ -324,6 +339,16 @@ function BillDetail({
           </dd>
         </div>
         <div>
+          <dt>Status</dt>
+          <dd>{obligationStatusLabels[result.status]}</dd>
+        </div>
+        <div>
+          <dt>Progres</dt>
+          <dd>
+            {result.settledCount}/{result.progressTotal} lunas
+          </dd>
+        </div>
+        <div>
           <dt>Tenor</dt>
           <dd>{liability.term} bulan</dd>
         </div>
@@ -336,20 +361,67 @@ function BillDetail({
       </dl>
       <h3>Jadwal cicilan</h3>
       <ol className="cash-ledger">
-        {allocations.map(({ row, remaining: rowRemaining }) => (
-          <li key={row.id} className="cash-row">
-            <span>
-              <strong>Cicilan ke-{row.sequence}</strong>
-              <small>
-                {row.dueDate ? historyDate(row.dueDate) : "Tanpa tempo"}
-                {" · "}
-                {installmentStatus(rowRemaining, row.amount)}
-              </small>
-            </span>
-            <Nominal value={rowRemaining} />
-          </li>
-        ))}
+        {result.perInstallment.map(
+          ({ row, remaining: rowRemaining, status }) => (
+            <li key={row.id} className="cash-row">
+              <span>
+                <strong>Cicilan ke-{row.sequence}</strong>
+                <small>
+                  {row.dueDate ? historyDate(row.dueDate) : "Tanpa tempo"}
+                  {" · "}
+                  {obligationStatusLabels[status]}
+                </small>
+              </span>
+              <Nominal value={rowRemaining} />
+            </li>
+          ),
+        )}
       </ol>
+      {remaining > 0 && !hideAmounts && (
+        <div className="account-actions">
+          <Link
+            className="primary-action"
+            to={`/tagihan/${liability.id}/bayar`}
+          >
+            Bayar
+          </Link>
+          <Link
+            className="control"
+            to={`/tagihan/${liability.id}/bayar?lunasi=1`}
+          >
+            Lunasi
+          </Link>
+        </div>
+      )}
+      {paymentHistory.length > 0 && (
+        <>
+          <h3>Riwayat pembayaran</h3>
+          <ul className="cash-ledger">
+            {paymentHistory.map(({ payment, transaction }) => {
+              const account = profile.accounts.find(
+                ({ id }) => id === transaction.accountId,
+              );
+              return (
+                <li key={payment.id}>
+                  <Link
+                    to={`/tagihan/${liability.id}/pembayaran/${payment.id}`}
+                    className="cash-row"
+                  >
+                    <span>
+                      <strong>{transaction.title}</strong>
+                      <small>
+                        {historyDate(transaction.date)} ·{" "}
+                        {account?.name ?? "Rekening"}
+                      </small>
+                    </span>
+                    <Nominal value={-transaction.amount} signed />
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
       <DeleteSection profile={profile} summary={summary} />
       <p>
         <Link className="text-link" to="/tagihan">
