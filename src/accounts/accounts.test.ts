@@ -73,6 +73,83 @@ it("accepts zero and negative opening balances but rejects fractions and overflo
   }
 });
 
+it("previews and commits a correction at the safe bound regardless of read order", async () => {
+  const { first } = setup();
+  await startProfile(
+    first,
+    crypto.randomUUID(),
+    { ...initial, openingBalance: String(Number.MAX_SAFE_INTEGER) },
+    today,
+  );
+  const [account] = await first.list("accounts");
+  const incomeCategory = (await first.list("categories")).find(
+    ({ name }) => name === "Gaji",
+  );
+  const expenseCategory = (await first.list("categories")).find(
+    ({ name }) => name === "Belanja",
+  );
+  if (!account || !incomeCategory || !expenseCategory)
+    throw new Error("Test requires an account and both categories");
+  const incomeId = "00000000-0000-4000-8000-000000000001";
+  const expenseId = "00000000-0000-4000-8000-000000000002";
+  const base = {
+    accountId: account.id,
+    destinationId: null,
+    liabilityId: null,
+    gold: null,
+    fee: 0 as const,
+    amount: 1,
+    date: today,
+    notes: null,
+  };
+  await first.commit(crypto.randomUUID(), [
+    {
+      kind: "create",
+      store: "transactions",
+      value: {
+        ...base,
+        id: expenseId,
+        kind: "expense",
+        categoryId: expenseCategory.id,
+        title: "Pengeluaran batas koreksi",
+      },
+    },
+    {
+      kind: "create",
+      store: "transactions",
+      value: {
+        ...base,
+        id: incomeId,
+        kind: "income",
+        categoryId: incomeCategory.id,
+        title: "Pemasukan batas koreksi",
+      },
+    },
+  ]);
+  const related = await first.list("transactions");
+  expect(related.map(({ id }) => id)).toEqual([incomeId, expenseId]);
+  const draft = { ...initial, openingBalance: String(Number.MAX_SAFE_INTEGER) };
+  const preview = previewCorrection(
+    account,
+    related,
+    draft,
+    today,
+    initial.openingDate,
+  );
+  expect(preview).toMatchObject({
+    before: Number.MAX_SAFE_INTEGER,
+    after: Number.MAX_SAFE_INTEGER,
+  });
+  await expect(
+    correctAccount(first, crypto.randomUUID(), account, draft, preview, today),
+  ).resolves.toBe("committed");
+  const corrected = await first.get("accounts", account.id);
+  if (!corrected) throw new Error("Test requires the corrected account");
+  await expect(
+    archiveAccount(first, crypto.randomUUID(), corrected, now),
+  ).rejects.toMatchObject({ code: "nonzero-balance" });
+});
+
 it("initializes once even when two tabs start together and the winning request is retried", async () => {
   const { first, second } = setup();
   const operation = crypto.randomUUID();

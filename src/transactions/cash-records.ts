@@ -228,7 +228,15 @@ export function cashImpact(
   const changedRows: CashTransaction[] = before
     ? rows.filter(({ id }) => id !== before.id)
     : [...rows];
-  if (after) changedRows.push(after);
+  if (after) {
+    // Order the incoming row as the commit will store it: an edited row
+    // keeps its original createdAt in the repository, and a new row is
+    // stamped when the write transaction runs, after this preview.
+    changedRows.push({
+      ...after,
+      createdAt: before?.createdAt ?? new Date().toISOString(),
+    });
+  }
   try {
     const oldBalances = actualBalances(accounts, rows, today).byAccount;
     const newBalances = actualBalances(accounts, changedRows, today).byAccount;

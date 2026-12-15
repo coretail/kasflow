@@ -8,6 +8,7 @@ import {
   parseRupiah,
   positiveRupiah,
   rupiah,
+  sumRupiah,
   type RupiahInputEdit,
 } from "./money";
 
@@ -174,4 +175,16 @@ it("enforces positive amounts, nonnegative fees and safe arithmetic", () => {
   );
   expect(() => addRupiah(Number.MAX_SAFE_INTEGER, 1)).toThrow(RangeError);
   expect(() => addRupiah(Number.MIN_SAFE_INTEGER, -1)).toThrow(RangeError);
+  expect(sumRupiah([])).toBe(0);
+  // Full-precision accumulation: a cancelling later value must not be
+  // rejected because an intermediate partial sum left the safe range.
+  expect(
+    sumRupiah([Number.MAX_SAFE_INTEGER, 1, -Number.MAX_SAFE_INTEGER]),
+  ).toBe(1);
+  expect(
+    sumRupiah([Number.MIN_SAFE_INTEGER, -1, -Number.MIN_SAFE_INTEGER]),
+  ).toBe(-1);
+  expect(() =>
+    sumRupiah([Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER]),
+  ).toThrow(RangeError);
 });

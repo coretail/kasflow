@@ -79,7 +79,7 @@ export function parseAccountDraft(
   return { name, openingDate: draft.openingDate, openingBalance };
 }
 
-export async function readProfile(read: RepositoryReader) {
+export async function readProfile(read: Pick<RepositoryReader, "list">) {
   const [settings, accounts, transactions, categoryRows, liabilities] =
     await Promise.all([
       read.list("settings"),

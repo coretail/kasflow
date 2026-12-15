@@ -10,13 +10,17 @@ const integerFormat = new Intl.NumberFormat("id-ID", {
 
 const MAX_SAFE_BIGINT = BigInt(Number.MAX_SAFE_INTEGER);
 
-function toSafeRupiah(value: bigint): number {
+export function rupiahFromBigInt(value: bigint): number {
   if (value > MAX_SAFE_BIGINT || value < -MAX_SAFE_BIGINT) {
     throw new RangeError(
       "Nominal harus berupa integer Rupiah dalam batas aman.",
     );
   }
   return Number(value);
+}
+
+export function bigintRupiah(value: number): bigint {
+  return BigInt(rupiah(value));
 }
 
 function isPlainOrGrouped(body: string): boolean {
@@ -183,13 +187,13 @@ export function nonnegativeRupiah(value: number): number {
 }
 
 export function addRupiah(total: number, delta: number): number {
-  return rupiah(rupiah(total) + rupiah(delta));
+  return rupiahFromBigInt(bigintRupiah(total) + bigintRupiah(delta));
 }
 
 export function sumRupiah(values: Iterable<number>): number {
-  let total = 0;
-  for (const value of values) total = addRupiah(total, value);
-  return total;
+  let total = 0n;
+  for (const value of values) total += bigintRupiah(value);
+  return rupiahFromBigInt(total);
 }
 
 export function parseRupiah(input: string): number {
@@ -199,7 +203,7 @@ export function parseRupiah(input: string): number {
   }
   const { sign, body } = splitSign(trimmed);
   const magnitude = BigInt(body.replaceAll(".", ""));
-  return toSafeRupiah(sign === "-" ? -magnitude : magnitude);
+  return rupiahFromBigInt(sign === "-" ? -magnitude : magnitude);
 }
 
 export function formatRupiah(value: number): string {

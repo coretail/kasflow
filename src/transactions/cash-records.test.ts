@@ -1,7 +1,8 @@
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 import { afterEach, expect, it } from "vitest";
-import { startProfile } from "../accounts/accounts";
+import { readProfile, startProfile } from "../accounts/accounts";
 import { createDatabase } from "../data/database";
+import { actualBalances } from "../domain/cash-flow";
 import { createLocalRepository } from "../data/repository";
 import {
   cashImpact,
@@ -20,7 +21,7 @@ afterEach(() => {
   for (const db of databases.splice(0)) db.close();
 });
 
-async function setup() {
+async function setup(openingBalance = "1000000") {
   const indexedDB = new IDBFactory();
   const connect = () => {
     const db = createDatabase("daily-test", { indexedDB, IDBKeyRange });
@@ -32,7 +33,7 @@ async function setup() {
   await startProfile(
     repo,
     crypto.randomUUID(),
-    { name: "Tunai", openingDate: today, openingBalance: "1000000" },
+    { name: "Tunai", openingDate: today, openingBalance },
     today,
   );
   const [account] = await repo.list("accounts");
@@ -50,7 +51,7 @@ async function setup() {
     title: "Pembelian uji",
     notes: "",
   };
-  return { db, repo, other, account, category, draft };
+  return { db, repo, other, connect, account, category, draft };
 }
 
 it("rejects zero, invalid dates and mismatched categories at the write boundary", async () => {
@@ -256,4 +257,160 @@ it("rejects a stale correction and rechecks the approved deletion impact", async
     revision: 2,
     amount: 150000,
   });
+});
+
+it("keeps same-day postings readable at both safe bounds after the database reopens", async () => {
+  const lowId = "00000000-0000-4000-8000-000000000001";
+  const highId = "00000000-0000-4000-8000-000000000002";
+
+  // Income carries the smaller UUID, so IndexedDB reads it before the
+  // expense created earlier. Validation saw expense-then-income; reopening
+  // must still produce the same final balance instead of overflowing.
+  const atMax = await setup(String(Number.MAX_SAFE_INTEGER));
+  const incomeCategoryMax = (await atMax.repo.list("categories")).find(
+    ({ name }) => name === "Gaji",
+  );
+  if (!incomeCategoryMax) throw new Error("Fixture needs an income category");
+  await commitCash(
+    atMax.repo,
+    crypto.randomUUID(),
+    {
+      kind: "create",
+      id: highId,
+      draft: { ...atMax.draft, amount: "1", title: "Pengeluaran batas atas" },
+    },
+    today,
+  );
+  await commitCash(
+    atMax.repo,
+    crypto.randomUUID(),
+    {
+      kind: "create",
+      id: lowId,
+      draft: {
+        ...atMax.draft,
+        kind: "income",
+        categoryId: incomeCategoryMax.id,
+        amount: "1",
+        title: "Pemasukan batas atas",
+      },
+    },
+    today,
+  );
+  await expect(
+    commitCash(
+      atMax.repo,
+      crypto.randomUUID(),
+      {
+        kind: "create",
+        id: crypto.randomUUID(),
+        draft: {
+          ...atMax.draft,
+          kind: "income",
+          categoryId: incomeCategoryMax.id,
+          amount: "1",
+          title: "Pemasukan melewati batas",
+        },
+      },
+      today,
+    ),
+  ).rejects.toMatchObject({ field: "amount" });
+  expect(await atMax.repo.list("transactions")).toHaveLength(2);
+
+  atMax.db.close();
+  const reopened = atMax.connect();
+  const reopenedRows = await reopened.repo.list("transactions");
+  expect(reopenedRows.map(({ id }) => id)).toEqual([lowId, highId]);
+  expect(
+    actualBalances(await reopened.repo.list("accounts"), reopenedRows, today)
+      .total,
+  ).toBe(Number.MAX_SAFE_INTEGER);
+  await expect(readProfile(reopened.repo)).resolves.toMatchObject({
+    settings: expect.objectContaining({ currency: "IDR" }),
+  });
+
+  const incomeRow = reopenedRows.find(({ id }) => id === lowId);
+  if (!incomeRow || !isDailyTransaction(incomeRow))
+    throw new Error("Fixture needs the boundary income");
+  await expect(
+    commitCash(
+      reopened.repo,
+      crypto.randomUUID(),
+      {
+        kind: "update",
+        id: lowId,
+        revision: incomeRow.revision,
+        draft: {
+          ...atMax.draft,
+          kind: "income",
+          categoryId: incomeCategoryMax.id,
+          amount: "2",
+          title: incomeRow.title,
+        },
+        approved: [],
+      },
+      today,
+    ),
+  ).rejects.toMatchObject({ field: "amount" });
+  expect(await reopened.repo.get("transactions", lowId)).toMatchObject({
+    amount: 1,
+  });
+  const accounts = await reopened.repo.list("accounts");
+  const deletePreview = cashImpact(accounts, reopenedRows, today, incomeRow);
+  await commitCash(
+    reopened.repo,
+    crypto.randomUUID(),
+    {
+      kind: "delete",
+      id: lowId,
+      revision: incomeRow.revision,
+      approved: deletePreview,
+    },
+    today,
+  );
+  expect(
+    actualBalances(accounts, await reopened.repo.list("transactions"), today)
+      .total,
+  ).toBe(Number.MAX_SAFE_INTEGER - 1);
+
+  // Mirror image at the lower bound: the expense is read first after reopen.
+  const atMin = await setup(String(Number.MIN_SAFE_INTEGER));
+  const incomeCategoryMin = (await atMin.repo.list("categories")).find(
+    ({ name }) => name === "Gaji",
+  );
+  if (!incomeCategoryMin) throw new Error("Fixture needs an income category");
+  await commitCash(
+    atMin.repo,
+    crypto.randomUUID(),
+    {
+      kind: "create",
+      id: highId,
+      draft: {
+        ...atMin.draft,
+        kind: "income",
+        categoryId: incomeCategoryMin.id,
+        amount: "1",
+        title: "Pemasukan batas bawah",
+      },
+    },
+    today,
+  );
+  await commitCash(
+    atMin.repo,
+    crypto.randomUUID(),
+    {
+      kind: "create",
+      id: lowId,
+      draft: { ...atMin.draft, amount: "1", title: "Pengeluaran batas bawah" },
+    },
+    today,
+  );
+  atMin.db.close();
+  const reopenedMin = atMin.connect();
+  const minRows = await reopenedMin.repo.list("transactions");
+  expect(minRows.map(({ id }) => id)).toEqual([lowId, highId]);
+  expect(
+    actualBalances(await reopenedMin.repo.list("accounts"), minRows, today)
+      .total,
+  ).toBe(Number.MIN_SAFE_INTEGER);
 });
