@@ -4,6 +4,11 @@ import OnboardingPage from "./accounts/OnboardingPage";
 import ProfileProvider from "./accounts/ProfileProvider";
 import { HomePage, SettingsPage, EmptyPage } from "./pages";
 import PreferencesProvider from "./preferences/PreferencesProvider";
+import {
+  CashDetailPage,
+  CashEditorPage,
+  LedgerPage,
+} from "./transactions/TransactionPages";
 
 export default function App() {
   return (
@@ -13,12 +18,10 @@ export default function App() {
           <Route element={<AppShell />}>
             <Route index element={<HomePage />} />
             <Route path="mulai" element={<OnboardingPage />} />
-            <Route path="riwayat" element={<EmptyPage title="Riwayat" />} />
-            <Route
-              path="riwayat/:id"
-              element={<EmptyPage title="Detail transaksi" />}
-            />
-            <Route path="baru" element={<EmptyPage title="Tambah catatan" />} />
+            <Route path="riwayat" element={<LedgerPage />} />
+            <Route path="riwayat/:id" element={<CashDetailPage />} />
+            <Route path="riwayat/:id/ubah" element={<CashEditorPage />} />
+            <Route path="baru" element={<CashEditorPage />} />
             <Route path="emas" element={<EmptyPage title="Tabungan emas" />} />
             <Route path="tagihan" element={<EmptyPage title="Tagihan" />} />
             <Route

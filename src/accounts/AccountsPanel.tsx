@@ -5,6 +5,7 @@ import { asStorageError } from "../data/storage-error";
 import { todayInJakarta } from "../domain/calendar";
 import Nominal from "../Nominal";
 import { usePreferences } from "../preferences/preferences";
+import CategoriesPanel from "../transactions/CategoriesPanel";
 import AccountForm from "./AccountForm";
 import {
   addAccount,
@@ -335,27 +336,7 @@ export default function AccountsPanel() {
         </div>
       )}
       <div role="status">{status}</div>
-      <details className="panel">
-        <summary className="account-summary">Kategori bawaan</summary>
-        {(["income", "expense"] as const).map((kind) => (
-          <div key={kind}>
-            <h3 className="account-subheading">
-              {kind === "income" ? "Pemasukan" : "Pengeluaran"}
-            </h3>
-            <ul className="account-categories">
-              {profile.categories
-                .filter((category) => category.kind === kind)
-                .toSorted((a, b) => a.name.localeCompare(b.name, "id"))
-                .map((category) => (
-                  <li key={category.id}>
-                    {category.name}
-                    {category.systemKey && " · Sistem"}
-                  </li>
-                ))}
-            </ul>
-          </div>
-        ))}
-      </details>
+      <CategoriesPanel profile={profile} />
     </div>
   );
 }

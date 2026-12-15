@@ -24,7 +24,7 @@ test("onboards once and keeps added, corrected and archived accounts after reloa
   await page.goto("/mulai");
   await expect(page).toHaveURL(/\/$/);
   await page.getByRole("link", { name: "Pengaturan" }).click();
-  await page.getByText("Kategori bawaan", { exact: true }).click();
+  await page.getByText("Kategori", { exact: true }).click();
   await expect(
     page.getByText("Biaya admin · Sistem", { exact: true }),
   ).toHaveCount(1);
