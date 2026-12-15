@@ -1,6 +1,6 @@
 # Penyimpanan lokal versi 1
 
-Aplikasi membuka database IndexedDB `kasflow` melalui repository. Pembacaan profil mengambil setelan, rekening, mutasi, dan kategori dalam satu snapshot. Profil kosong baru dibuat setelah tombol **Mulai mencatat** dikirim. Jika pembacaan gagal, gunakan **Coba lagi** dari pesan di aplikasi.
+Aplikasi membuka database IndexedDB `kasflow` melalui repository. Pembacaan profil mengambil setelan, rekening, mutasi, kategori, kewajiban, cicilan, dan pembayaran dalam satu snapshot. Profil kosong baru dibuat setelah tombol **Mulai mencatat** dikirim. Jika pembacaan gagal, gunakan **Coba lagi** dari pesan di aplikasi.
 
 ## Kontrak repository
 
@@ -10,6 +10,7 @@ Aplikasi membuka database IndexedDB `kasflow` melalui repository. Pembacaan prof
 - `commitWith` memberi akses baca selama transaksi tulis sebelum menentukan perubahan. Deklarasikan store yang dibaca dan ditulis dari awal. Callback hanya menunggu operasi repository yang ikut transaksi. Arsip rekening memakai indeks rekening asal dan tujuan untuk menghitung ulang saldo sebelum menyimpan.
 - Nilai opsional disimpan sebagai `null`. IndexedDB tidak memasukkan `null` ke indeks, jadi filter nilai kosong harus membaca record dan membandingkan field tersebut. Store `settings` mempertahankan ID UUID dengan indeks unik `scope` untuk satu record lokal.
 - Onboarding membuat setelan, rekening pertama, dan kategori bawaan dalam satu commit. Rekening arsip tetap tersimpan beserta riwayatnya. Koreksi memeriksa revision dan memastikan saldo yang dikonfirmasi masih cocok dengan hasil hitung terbaru.
+- Pencatatan kewajiban (utang/PayLater) membuat kontrak, jadwal cicilan, dan pencairan `loan_in` dalam satu commitWith; utang lama dan PayLater tidak membuat mutasi kas. Edit dan hapus kontrak membaca ulang kontrak, jadwal, pencairan, dan pembayaran dalam transaksi tulis yang sama, menolak struktur yang sudah memiliki pembayaran, dan membalik pencairan tanpa transaksi kompensasi.
 
 ## Versi dan pengujian pemulihan
 

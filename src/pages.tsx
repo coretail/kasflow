@@ -8,6 +8,7 @@ import { useJakartaToday } from "./useJakartaToday";
 import { periodCashFlow } from "./domain/cash-flow";
 import PageTitle from "./PageTitle";
 import { usePreferences, type Theme } from "./preferences/preferences";
+import { activeObligations } from "./liabilities/liabilities";
 import { CashRows } from "./transactions/TransactionPages";
 
 export function HomePage() {
@@ -16,6 +17,19 @@ export function HomePage() {
   const today = useJakartaToday();
   const profile = state.status === "ready" ? state.profile : undefined;
   const balance = profile?.settings ? profile.balances.total : null;
+  let obligations: number | null = null;
+  if (profile?.settings) {
+    try {
+      obligations = activeObligations(
+        profile.liabilities,
+        profile.installments,
+        profile.payments,
+        profile.transactions,
+      );
+    } catch (error) {
+      if (!(error instanceof RangeError)) throw error;
+    }
+  }
   let net: number | null = null;
   if (profile?.settings) {
     try {
@@ -34,6 +48,12 @@ export function HomePage() {
         <section className="panel balance-panel" aria-labelledby="saldo-title">
           <h2 id="saldo-title">Saldo aktual</h2>
           <Nominal value={balance} />
+          {profile?.settings && (
+            <>
+              <p>Kewajiban aktif</p>
+              <Nominal value={obligations} />
+            </>
+          )}
           {profile && !profile.settings && (
             <>
               <p>Tambahkan rekening untuk melihat saldo.</p>
@@ -50,7 +70,18 @@ export function HomePage() {
           <h2 id="tagihan-title">
             <CalendarClock size={20} aria-hidden="true" /> Tagihan berikutnya
           </h2>
-          <p>Belum ada tagihan aktif.</p>
+          {obligations !== null && obligations > 0 ? (
+            <>
+              <p>
+                Kewajiban aktif <Nominal value={obligations} />
+              </p>
+              <Link className="text-link" to="/tagihan">
+                Lihat semua tagihan <ArrowRight size={16} aria-hidden="true" />
+              </Link>
+            </>
+          ) : (
+            <p>Belum ada tagihan aktif.</p>
+          )}
         </section>
         <section className="panel quick-panel" aria-labelledby="emas-title">
           <h2 id="emas-title">

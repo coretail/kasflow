@@ -1,0 +1,434 @@
+import { useRef, useState } from "react";
+import { Link, useNavigate, useParams } from "react-router";
+import type { Profile } from "../accounts/accounts";
+import { useProfile } from "../accounts/profile-context";
+import { asStorageError } from "../data/storage-error";
+import { todayInJakarta } from "../domain/calendar";
+import { historyDate } from "../history/history";
+import Nominal from "../Nominal";
+import PageTitle from "../PageTitle";
+import { usePreferences } from "../preferences/preferences";
+import type { BalanceImpact } from "../transactions/cash-records";
+import ConfirmDialog from "../transactions/ConfirmDialog";
+import { BalanceChanges } from "../transactions/TransactionForm";
+import {
+  deleteLiability,
+  findLoanIn,
+  liabilityImpacts,
+  summarizeLiability,
+  type LiabilitySummary,
+} from "./liabilities";
+import { LiabilityForm, type ExistingLiability } from "./LiabilityForm";
+
+const kindLabels = { debt: "Utang", paylater: "PayLater" } as const;
+const originLabels = { new: "Baru", existing: "Sudah ada" } as const;
+
+function nextDueDate(summary: LiabilitySummary) {
+  for (const { row, remaining } of summary.allocations) {
+    if (remaining > 0 && row.dueDate !== null) return row.dueDate;
+  }
+  return null;
+}
+
+function hasNoDueDate(summary: LiabilitySummary) {
+  return summary.installments.some((row) => row.dueDate === null);
+}
+
+function progressText(summary: LiabilitySummary) {
+  const settled = summary.allocations.filter(
+    ({ remaining }) => remaining === 0,
+  ).length;
+  return `${settled} dari ${summary.installments.length} lunas`;
+}
+
+function sortedSummaries(profile: Profile) {
+  const summaries = profile.liabilities.map((liability) =>
+    summarizeLiability(
+      liability,
+      profile.installments,
+      profile.payments,
+      profile.transactions,
+    ),
+  );
+  return summaries.sort((a, b) => {
+    const aDue = nextDueDate(a);
+    const bDue = nextDueDate(b);
+    if (aDue && bDue && aDue !== bDue) return aDue.localeCompare(bDue);
+    if (aDue && !bDue) return -1;
+    if (!aDue && bDue) return 1;
+    return b.liability.recordedDate.localeCompare(a.liability.recordedDate);
+  });
+}
+
+export function BillsPage() {
+  const { state } = useProfile();
+  const profile = state.status === "ready" ? state.profile : undefined;
+  const summaries = profile ? sortedSummaries(profile) : [];
+  return (
+    <>
+      <PageTitle title="Tagihan" />
+      <section className="panel" aria-label="Daftar tagihan">
+        {state.status === "loading" ? (
+          <p role="status">Membuka tagihan…</p>
+        ) : summaries.length === 0 ? (
+          <>
+            <p>Belum ada tagihan. Catat utang atau pembelian PayLater.</p>
+            <Link className="primary-action" to="/baru?jenis=utang">
+              Tambah tagihan
+            </Link>
+          </>
+        ) : (
+          <>
+            <ul className="cash-ledger">
+              {summaries.map((summary) => {
+                const due = nextDueDate(summary);
+                return (
+                  <li key={summary.liability.id}>
+                    <Link
+                      to={`/tagihan/${summary.liability.id}`}
+                      className="cash-row"
+                    >
+                      <span>
+                        <strong>{summary.liability.title}</strong>
+                        <small>
+                          {summary.liability.party} ·{" "}
+                          {kindLabels[summary.liability.kind]}
+                        </small>
+                        <small>
+                          {due
+                            ? `Jatuh tempo ${historyDate(due)}`
+                            : hasNoDueDate(summary)
+                              ? "Tanpa tempo"
+                              : "Lunas"}
+                          {" · "}
+                          {progressText(summary)}
+                        </small>
+                      </span>
+                      <span>
+                        <Nominal value={summary.remaining} />
+                        <small>
+                          dari <Nominal value={summary.liability.totalDue} />
+                        </small>
+                      </span>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+            <div className="account-actions">
+              <Link className="control" to="/baru?jenis=utang">
+                Tambah tagihan
+              </Link>
+            </div>
+          </>
+        )}
+      </section>
+    </>
+  );
+}
+
+function installmentStatus(remaining: number, amount: number) {
+  if (remaining === 0) return "Lunas";
+  if (remaining < amount) return "Sebagian";
+  return "Belum lunas";
+}
+
+function DeleteSection({
+  profile,
+  summary,
+}: {
+  profile: Profile;
+  summary: LiabilitySummary;
+}) {
+  const { repo } = useProfile();
+  const { hideAmounts } = usePreferences();
+  const navigate = useNavigate();
+  const operation = useRef<string | null>(null);
+  const saving = useRef(false);
+  const [confirm, setConfirm] = useState<BalanceImpact[]>();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const loanIn = findLoanIn(profile.transactions, summary.liability.id);
+  const hasPayments = profile.payments.some(
+    (row) => row.liabilityId === summary.liability.id,
+  );
+
+  function openDelete() {
+    setError("");
+    operation.current = null;
+    try {
+      setConfirm(
+        liabilityImpacts(
+          profile.accounts,
+          profile.transactions,
+          todayInJakarta(new Date()),
+          loanIn,
+          undefined,
+        ),
+      );
+    } catch (failure) {
+      setError(asStorageError(failure).message);
+    }
+  }
+
+  async function remove() {
+    if (!confirm || saving.current || hideAmounts) return;
+    saving.current = true;
+    setPending(true);
+    setError("");
+    try {
+      operation.current ??= crypto.randomUUID();
+      await deleteLiability(
+        repo,
+        operation.current,
+        summary.liability.id,
+        summary.liability.revision,
+        confirm,
+        todayInJakarta(new Date()),
+      );
+      void navigate("/tagihan", {
+        replace: true,
+        state: { notice: "Tagihan dihapus." },
+      });
+    } catch (failure) {
+      setError(asStorageError(failure).message);
+    } finally {
+      saving.current = false;
+      setPending(false);
+    }
+  }
+
+  if (hasPayments) {
+    return (
+      <p>
+        Tagihan ini sudah memiliki pembayaran. Struktur tagihan terkunci;
+        batalkan pembayaran terkait sebelum mengubah atau menghapusnya.
+      </p>
+    );
+  }
+  return (
+    <>
+      {!hideAmounts ? (
+        <div className="account-actions">
+          <Link
+            className="control"
+            to={`/tagihan/${summary.liability.id}/ubah`}
+          >
+            Ubah tagihan
+          </Link>
+          <button className="control" type="button" onClick={openDelete}>
+            Hapus tagihan
+          </button>
+        </div>
+      ) : (
+        <p>Tampilkan nominal sebelum mengubah atau menghapus tagihan.</p>
+      )}
+      {error && (
+        <p className="field-error" role="alert">
+          {error}
+        </p>
+      )}
+      {confirm && !hideAmounts && (
+        <ConfirmDialog
+          title={`Hapus ${summary.liability.title}?`}
+          action="Hapus tagihan"
+          danger
+          pending={pending}
+          onCancel={() => {
+            setConfirm(undefined);
+            setError("");
+          }}
+          onConfirm={() => void remove()}
+        >
+          <p>
+            Kontrak beserta seluruh jadwal cicilan akan dihapus
+            {loanIn ? " dan pencairan terkait dibalik" : ""}. Saldo rekening
+            dipulihkan tanpa transaksi kompensasi baru.
+          </p>
+          <BalanceChanges impacts={confirm} profile={profile} />
+          {error && (
+            <p className="field-error" role="alert">
+              {error}
+            </p>
+          )}
+        </ConfirmDialog>
+      )}
+    </>
+  );
+}
+
+function BillDetail({
+  profile,
+  summary,
+}: {
+  profile: Profile;
+  summary: LiabilitySummary;
+}) {
+  const { liability, loanIn, paid, remaining, allocations } = summary;
+  const disbursementAccount = loanIn
+    ? profile.accounts.find(({ id }) => id === loanIn.accountId)
+    : undefined;
+  return (
+    <section className="panel cash-editor" aria-label="Rincian tagihan">
+      <h2>{liability.title}</h2>
+      <Nominal value={remaining} />
+      <dl className="cash-impacts">
+        <div>
+          <dt>Pihak</dt>
+          <dd>{liability.party}</dd>
+        </div>
+        <div>
+          <dt>Jenis</dt>
+          <dd>
+            {kindLabels[liability.kind]} · {originLabels[liability.origin]}
+          </dd>
+        </div>
+        <div>
+          <dt>Tanggal pencatatan</dt>
+          <dd>
+            <time dateTime={liability.recordedDate}>
+              {historyDate(liability.recordedDate)}
+            </time>
+          </dd>
+        </div>
+        <div>
+          <dt>Total kewajiban</dt>
+          <dd>
+            <Nominal value={liability.totalDue} />
+          </dd>
+        </div>
+        {loanIn && (
+          <>
+            <div>
+              <dt>Dana diterima</dt>
+              <dd>
+                <Nominal value={loanIn.amount} />
+              </dd>
+            </div>
+            <div>
+              <dt>Rekening pencairan</dt>
+              <dd>{disbursementAccount?.name ?? "Rekening"}</dd>
+            </div>
+          </>
+        )}
+        <div>
+          <dt>Jumlah dibayar</dt>
+          <dd>
+            <Nominal value={paid} />
+          </dd>
+        </div>
+        <div>
+          <dt>Sisa kewajiban</dt>
+          <dd>
+            <Nominal value={remaining} />
+          </dd>
+        </div>
+        <div>
+          <dt>Tenor</dt>
+          <dd>{liability.term} bulan</dd>
+        </div>
+        {liability.kind === "paylater" || loanIn === undefined ? (
+          <div>
+            <dt>Arus kas saat dicatat</dt>
+            <dd>Tanpa arus kas</dd>
+          </div>
+        ) : null}
+      </dl>
+      <h3>Jadwal cicilan</h3>
+      <ol className="cash-ledger">
+        {allocations.map(({ row, remaining: rowRemaining }) => (
+          <li key={row.id} className="cash-row">
+            <span>
+              <strong>Cicilan ke-{row.sequence}</strong>
+              <small>
+                {row.dueDate ? historyDate(row.dueDate) : "Tanpa tempo"}
+                {" · "}
+                {installmentStatus(rowRemaining, row.amount)}
+              </small>
+            </span>
+            <Nominal value={rowRemaining} />
+          </li>
+        ))}
+      </ol>
+      <DeleteSection profile={profile} summary={summary} />
+      <p>
+        <Link className="text-link" to="/tagihan">
+          Kembali ke Tagihan
+        </Link>
+      </p>
+    </section>
+  );
+}
+
+export function BillDetailPage() {
+  const { id } = useParams();
+  const { state } = useProfile();
+  const profile = state.status === "ready" ? state.profile : undefined;
+  const liability = profile?.liabilities.find((row) => row.id === id);
+  return (
+    <>
+      <PageTitle title="Detail tagihan" />
+      {profile &&
+        (liability ? (
+          <BillDetail
+            key={liability.id}
+            profile={profile}
+            summary={summarizeLiability(
+              liability,
+              profile.installments,
+              profile.payments,
+              profile.transactions,
+            )}
+          />
+        ) : (
+          <section className="panel cash-editor">
+            <p>Tagihan tidak ditemukan.</p>
+            <Link className="text-link" to="/tagihan">
+              Kembali ke Tagihan
+            </Link>
+          </section>
+        ))}
+    </>
+  );
+}
+
+export function LiabilityEditorPage() {
+  const { id } = useParams();
+  const { state } = useProfile();
+  const profile = state.status === "ready" ? state.profile : undefined;
+  const liability = profile?.liabilities.find((row) => row.id === id);
+  let existing: ExistingLiability | undefined;
+  if (profile && liability) {
+    existing = {
+      liability,
+      installments: profile.installments.filter(
+        (row) => row.liabilityId === liability.id,
+      ),
+      loanIn: findLoanIn(profile.transactions, liability.id),
+      hasPayments: profile.payments.some(
+        (row) => row.liabilityId === liability.id,
+      ),
+    };
+  }
+  return (
+    <>
+      <PageTitle title="Ubah tagihan" />
+      {profile &&
+        (existing ? (
+          <LiabilityForm
+            key={existing.liability.id}
+            profile={profile}
+            existing={existing}
+            returnTo={`/tagihan/${existing.liability.id}`}
+          />
+        ) : (
+          <section className="panel cash-editor">
+            <p>Tagihan tidak ditemukan.</p>
+            <Link className="text-link" to="/tagihan">
+              Kembali ke Tagihan
+            </Link>
+          </section>
+        ))}
+    </>
+  );
+}

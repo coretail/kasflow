@@ -15,6 +15,10 @@ export default function SourceDetail({
 }) {
   const { hideAmounts } = usePreferences();
   const account = profile.accounts.find(({ id }) => id === entry.accountId);
+  const liability = entry.liability;
+  const liabilityHasPayments = liability
+    ? profile.payments.some((row) => row.liabilityId === liability.id)
+    : false;
   const source =
     entry.kind === "repayment" && entry.liability
       ? entries.find(
@@ -63,6 +67,18 @@ export default function SourceDetail({
         <Link className="text-link" to={`/riwayat/${source.id}`}>
           Lihat transaksi asal
         </Link>
+      )}
+      {liability && (
+        <div className="account-actions">
+          <Link className="control" to={`/tagihan/${liability.id}`}>
+            Lihat tagihan
+          </Link>
+          {!hideAmounts && !liabilityHasPayments && (
+            <Link className="control" to={`/tagihan/${liability.id}/ubah`}>
+              Ubah tagihan
+            </Link>
+          )}
+        </div>
       )}
       <p>
         <Link className="text-link" to="/riwayat">

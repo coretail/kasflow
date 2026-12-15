@@ -17,6 +17,8 @@ const messages = {
     "Tanggal awal terkunci karena rekening sudah memiliki mutasi.",
   "balance-changed":
     "Saldo berubah sejak pratinjau. Tinjau kembali sebelum menyimpan.",
+  "liability-locked":
+    "Tagihan ini sudah memiliki pembayaran. Batalkan pembayaran terkait sebelum mengubah struktur atau menghapus tagihan.",
   quota: "Penyimpanan browser penuh. Kosongkan ruang, lalu coba lagi.",
   upgrade:
     "Pembaruan penyimpanan belum berhasil. Tutup tab KasFlow lain, lalu coba lagi.",
