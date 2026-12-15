@@ -1,0 +1,37 @@
+{
+  "app": "KasFlow",
+  "schemaVersion": 1,
+  "exportedAt": "2026-12-14T02:00:00.000Z",
+  "data": {
+    "accounts": [
+      {
+        "id": "a0000000-0000-4000-8000-000000000001",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "updatedAt": "2026-12-03T00:00:00.000Z",
+        "revision": 3,
+        "name": "Dompet sintetis",
+        "openingBalance": -12500,
+        "openingDate": "2026-12-01",
+        "archivedAt": null
+      }
+    ],
+    "categories": [],
+    "transactions": [],
+    "liabilities": [],
+    "installments": [],
+    "payments": [],
+    "settings": [
+      {
+        "id": "a0000000-0000-4000-8000-000000000002",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "updatedAt": "2026-12-01T00:00:00.000Z",
+        "revision": 1,
+        "scope": "local",
+        "startDate": "2026-12-01",
+        "currency": "IDR",
+        "timeZone": "Asia/Jakarta",
+        "schemaVersion": 1
+      }
+    ]
+  }
+}
