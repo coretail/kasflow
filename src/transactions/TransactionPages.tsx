@@ -4,16 +4,17 @@ import type { Profile } from "../accounts/accounts";
 import { useProfile } from "../accounts/profile-context";
 import { asStorageError } from "../data/storage-error";
 import { todayInJakarta } from "../domain/calendar";
+import { addRupiah } from "../domain/money";
 import Nominal from "../Nominal";
 import PageTitle from "../PageTitle";
 import { usePreferences } from "../preferences/preferences";
 import {
   cashImpact,
   commitCash,
-  isDailyTransaction,
+  isEditableCash,
   latestFirst,
   type BalanceImpact,
-  type DailyTransaction,
+  type EditableCash,
 } from "./cash-records";
 import ConfirmDialog from "./ConfirmDialog";
 import { BalanceChanges, TransactionForm } from "./TransactionForm";
@@ -29,7 +30,39 @@ function cashDate(date: string) {
   return displayDate.format(new Date(`${date}T00:00:00Z`));
 }
 
-export function DailyRows({
+function accountName(profile: Profile, id: string) {
+  return (
+    profile.accounts.find((account) => account.id === id)?.name ?? "Rekening"
+  );
+}
+
+function AccountPath({
+  profile,
+  row,
+}: {
+  profile: Profile;
+  row: EditableCash;
+}) {
+  return (
+    <>
+      {accountName(profile, row.accountId)}
+      {row.kind === "transfer" && (
+        <>
+          {" "}
+          <span aria-hidden="true">→</span>
+          <span className="sr-only">ke</span>{" "}
+          {accountName(profile, row.destinationId)}
+        </>
+      )}
+    </>
+  );
+}
+
+function displayAmount(row: EditableCash) {
+  return row.kind === "expense" ? -row.amount : row.amount;
+}
+
+export function CashRows({
   profile,
   limit,
 }: {
@@ -37,7 +70,7 @@ export function DailyRows({
   limit?: number;
 }) {
   const records = latestFirst(profile.transactions)
-    .filter(isDailyTransaction)
+    .filter(isEditableCash)
     .slice(0, limit);
   if (!records.length) return <p>Belum ada transaksi.</p>;
   return (
@@ -50,14 +83,20 @@ export function DailyRows({
               <small>
                 <time dateTime={row.date}>{cashDate(row.date)}</time>
                 {" · "}
-                {profile.accounts.find(({ id }) => id === row.accountId)
-                  ?.name ?? "Rekening"}
+                <AccountPath profile={profile} row={row} />
               </small>
             </span>
-            <Nominal
-              value={row.kind === "expense" ? -row.amount : row.amount}
-              signed
-            />
+            <span>
+              <Nominal
+                value={displayAmount(row)}
+                signed={row.kind !== "transfer"}
+              />
+              {row.kind === "transfer" && (
+                <small className="cash-row-fee">
+                  Biaya <Nominal value={row.fee} />
+                </small>
+              )}
+            </span>
           </Link>
         </li>
       ))}
@@ -72,7 +111,7 @@ export function LedgerPage() {
       <PageTitle title="Riwayat" />
       {state.status === "ready" && (
         <section className="panel max-w-[720px]" aria-label="Daftar transaksi">
-          <DailyRows profile={state.profile} />
+          <CashRows profile={state.profile} />
         </section>
       )}
     </>
@@ -92,7 +131,7 @@ function Editor({
   const [existing] = useState(() =>
     profile.transactions.find(({ id }) => id === transactionId),
   );
-  if (transactionId && (!existing || !isDailyTransaction(existing))) {
+  if (transactionId && (!existing || !isEditableCash(existing))) {
     return (
       <section className="panel cash-editor">
         <p>Transaksi tidak ditemukan.</p>
@@ -105,7 +144,7 @@ function Editor({
   return (
     <TransactionForm
       profile={profile}
-      existing={existing && isDailyTransaction(existing) ? existing : undefined}
+      existing={existing && isEditableCash(existing) ? existing : undefined}
       returnTo={returnTo}
     />
   );
@@ -139,16 +178,23 @@ export function CashEditorPage() {
   );
 }
 
-function Detail({ profile, row }: { profile: Profile; row: DailyTransaction }) {
+function Detail({ profile, row }: { profile: Profile; row: EditableCash }) {
   const { repo } = useProfile();
   const { hideAmounts } = usePreferences();
   const navigate = useNavigate();
   const account = profile.accounts.find(({ id }) => id === row.accountId);
   const category = profile.categories.find(({ id }) => id === row.categoryId);
+  const destination =
+    row.kind === "transfer"
+      ? profile.accounts.find(({ id }) => id === row.destinationId)
+      : undefined;
+  const canChange =
+    account?.archivedAt === null &&
+    (row.kind !== "transfer" || destination?.archivedAt === null);
   const operation = useRef<string | null>(null);
   const saving = useRef(false);
   const [confirm, setConfirm] = useState<{
-    row: DailyTransaction;
+    row: EditableCash;
     impacts: BalanceImpact[];
   }>();
   const [pending, setPending] = useState(false);
@@ -201,27 +247,51 @@ function Detail({ profile, row }: { profile: Profile; row: DailyTransaction }) {
       setPending(false);
     }
   }
-  const signedAmount = row.kind === "expense" ? -row.amount : row.amount;
   return (
     <section className="panel cash-editor" aria-label="Rincian transaksi">
       <h2>{row.title}</h2>
-      <Nominal value={signedAmount} signed />
+      <Nominal value={displayAmount(row)} signed={row.kind !== "transfer"} />
       <dl className="cash-impacts">
         <div>
           <dt>Jenis</dt>
-          <dd>{row.kind === "expense" ? "Pengeluaran" : "Pemasukan"}</dd>
+          <dd>
+            {row.kind === "transfer"
+              ? "Transfer"
+              : row.kind === "expense"
+                ? "Pengeluaran"
+                : "Pemasukan"}
+          </dd>
         </div>
         <div>
           <dt>Rekening</dt>
-          <dd>{account?.name ?? "Rekening"}</dd>
-        </div>
-        <div>
-          <dt>Kategori</dt>
           <dd>
-            {category?.name ?? "Kategori"}
-            {category?.archivedAt && " (arsip)"}
+            <AccountPath profile={profile} row={row} />
           </dd>
         </div>
+        {row.kind === "transfer" ? (
+          <>
+            <div>
+              <dt>Biaya transfer</dt>
+              <dd>
+                <Nominal value={row.fee} />
+              </dd>
+            </div>
+            <div>
+              <dt>Total debit rekening asal</dt>
+              <dd>
+                <Nominal value={addRupiah(row.amount, row.fee)} />
+              </dd>
+            </div>
+          </>
+        ) : (
+          <div>
+            <dt>Kategori</dt>
+            <dd>
+              {category?.name ?? "Kategori"}
+              {category?.archivedAt && " (arsip)"}
+            </dd>
+          </div>
+        )}
         <div>
           <dt>Tanggal</dt>
           <dd>
@@ -235,7 +305,7 @@ function Detail({ profile, row }: { profile: Profile; row: DailyTransaction }) {
           </div>
         )}
       </dl>
-      {!hideAmounts && account?.archivedAt === null ? (
+      {!hideAmounts && canChange ? (
         <div className="account-actions">
           <Link className="control" to={`/riwayat/${row.id}/ubah`}>
             Ubah transaksi
@@ -273,12 +343,8 @@ function Detail({ profile, row }: { profile: Profile; row: DailyTransaction }) {
         >
           <p>
             <Nominal
-              value={
-                confirm.row.kind === "expense"
-                  ? -confirm.row.amount
-                  : confirm.row.amount
-              }
-              signed
+              value={displayAmount(confirm.row)}
+              signed={confirm.row.kind !== "transfer"}
             />
           </p>
           <BalanceChanges impacts={confirm.impacts} profile={profile} />
@@ -302,7 +368,7 @@ export function CashDetailPage() {
     <>
       <PageTitle title="Detail transaksi" />
       {profile &&
-        (row && isDailyTransaction(row) ? (
+        (row && isEditableCash(row) ? (
           <Detail key={row.id} row={row} profile={profile} />
         ) : (
           <section className="panel cash-editor">
