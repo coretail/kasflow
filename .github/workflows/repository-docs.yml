@@ -12,6 +12,7 @@ jobs:
   markdown:
     name: Markdown links and whitespace
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -19,3 +20,5 @@ jobs:
           python-version: "3.x"
       - name: Check Markdown links and whitespace
         run: python scripts/check_markdown.py
+      - name: Test Markdown checker
+        run: python -m unittest discover -s scripts/tests
