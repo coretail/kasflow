@@ -193,7 +193,11 @@ test("renames and archives a category while keeping the historical reference", a
   ).toHaveCount(0);
   await page.getByRole("link", { name: "Riwayat", exact: true }).click();
   await page.getByRole("link", { name: /Pembelian sintetis/ }).click();
-  await expect(page.getByText("Perlengkapan (arsip)")).toBeVisible();
+  await expect(
+    page
+      .getByRole("region", { name: "Rincian transaksi" })
+      .getByText("Perlengkapan (arsip)"),
+  ).toBeVisible();
   await page.getByRole("button", { name: "Sembunyikan nominal" }).click();
   await expect(page.getByText("-Rp10.000", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Ubah transaksi" })).toHaveCount(

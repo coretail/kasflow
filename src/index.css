@@ -460,6 +460,75 @@ button.control {
   margin-top: 2px;
 }
 
+.history-list-pane {
+  min-width: 0;
+  max-width: 760px;
+}
+
+.history-layout[data-detail] .history-list-pane {
+  display: none;
+}
+
+.history-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.history-search {
+  flex: 1 1 180px;
+  position: relative;
+  min-width: 0;
+}
+
+.history-search svg {
+  position: absolute;
+  inset: 13px auto auto 12px;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.history-search input {
+  width: 100%;
+  min-width: 0;
+  padding-left: 36px;
+  font-weight: 400;
+}
+
+.history-filters:not([hidden]) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
+  gap: 12px;
+  min-width: 0;
+  margin-top: 12px;
+}
+
+.history-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.history-chip {
+  background: var(--selected);
+  overflow-wrap: anywhere;
+}
+
+.history-date-group {
+  margin-top: 16px;
+}
+
+.history-date-group h2 {
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.history-detail-pane {
+  min-width: 0;
+}
+
 .cash-row-fee .nominal {
   display: inline;
   font-weight: 400;
@@ -526,6 +595,17 @@ button.control {
 
   .cash-editor {
     margin-right: 0;
+  }
+
+  .history-layout[data-detail] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 16px;
+  }
+
+  .history-layout[data-detail] .history-list-pane {
+    display: block;
   }
 
   .app-shell {
