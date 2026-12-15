@@ -1,6 +1,6 @@
 # KasFlow — Rencana implementasi per fase dan PR
 
-Status per 15 Desember 2026 · Repo GitHub [coretail/kasflow](https://github.com/coretail/kasflow) sudah ada; PR-01 telah ter-merge. PR-02 sedang dikerjakan di branch `chore/vite-ci` untuk scaffold React, Vite, TypeScript strict dan tooling CI. Fase 1 dan seterusnya belum dikerjakan. Nomor PR dalam tabel adalah ID rencana, nomor aktual mengikuti GitHub.
+Status per 15 Desember 2026. PR Fase 0 ([#1](https://github.com/coretail/kasflow/pull/1) dan [#2](https://github.com/coretail/kasflow/pull/2)) serta Fase 1 ([#3](https://github.com/coretail/kasflow/pull/3), [#4](https://github.com/coretail/kasflow/pull/4) dan [#5](https://github.com/coretail/kasflow/pull/5)) sudah masuk `main`. Nomor PR dalam tabel adalah ID rencana, nomor aktual mengikuti GitHub.
 
 Acuan perilaku ada di [spec.md](spec.md) dan acuan tampilan di [DESIGN.md](DESIGN.md). Usulan awal menggunakan GitHub private dengan nama kasflow, npm, GitHub Actions dan hosting statis HTTPS dengan layanan terjadwal untuk harga publik. Nama pemilik, visibilitas, URL produksi dan provider ditetapkan saat eksekusi. Rilis MVP selesai pada Fase 7 dengan 25 PR. Tiga PR berikutnya opsional.
 
@@ -55,11 +55,13 @@ Blok ini merangkum langkah awal, jalankan satu kali. Cocokkan SHA lokal dan remo
 
 **Gerbang fase.** UI dapat membaca data melalui repository, tes domain berjalan tanpa browser, dan kegagalan tulis tidak merusak data.
 
+Review Fase 1 memverifikasi pembacaan melalui repository, rollback pada simulasi kuota dan migrasi gagal, serta AC01, AC03, AC07 dan AC09 di lapisan domain. Tes browser mencakup lebar 320–1440 px, keyboard, fokus, preferensi, dan konflik revisi IndexedDB antartab. Perbaikan tindak lanjut menyinkronkan preferensi antartab dan menyelaraskan validasi tahun database dengan kalender domain. Verifikasi lintas perangkat tetap dijadwalkan di Fase 6.
+
 ## Fase 2 — Rekening, kategori dan pencatatan harian
 
 | PR dan branch | Implementasi | Bukti sebelum merge |
 | --- | --- | --- |
-| PR-06 · feat/onboarding | F01. Buat alur profil kosong, tanggal mulai, rekening awal, tambah rekening, koreksi saldo dan arsip. Pasang kategori bawaan sekali | Refresh tidak menggandakan seed. Uji saldo nol, negatif, rekening aktif dan arsip |
+| PR-06 · feat/onboarding | F01. Buat alur profil kosong, tanggal mulai, rekening awal, tambah rekening, koreksi saldo dan arsip. Pasang kategori bawaan sekali. Saat mengarsipkan rekening, baca ulang rekening dan mutasi terkait, hitung saldo, lalu tulis arsip dalam satu transaksi IndexedDB. Pertahankan pemeriksaan revisi dan ID operasi | Refresh tidak menggandakan seed. Uji saldo nol, negatif, rekening aktif, arsip dan penolakan arsip ketika mutasi dari tab lain sudah mengubah saldo |
 | PR-07 · feat/income-expense | F02. Form cepat, kelola kategori, tambah, ubah dan hapus transaksi, validasi tanggal, konfirmasi dampak dan pembaruan saldo | AC01, AC02, klik ganda, kategori arsip dan gagal simpan dengan input tetap ada |
 | PR-08 · feat/transfers | F03. Simpan transfer sebagai satu transaksi. Terapkan dua sisi saldo dan biaya dalam perhitungan, edit dan hapus | AC03, biaya nol, akun sama ditolak, pembatalan memulihkan dua saldo |
 | PR-09 · feat/history | F04. Daftar terurut, detail, pencarian, filter gabungan, reset dan pertahankan state saat kembali | Uji rentang inklusif, hasil kosong, transfer muncul sekali, riwayat kategori arsip pada AC13 |

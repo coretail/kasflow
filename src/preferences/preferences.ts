@@ -3,6 +3,8 @@ import { createContext, useContext } from "react";
 export type Theme = "system" | "light" | "dark";
 
 export const preferencesKey = "kasflow:appearance";
+export const themeKey = "kasflow:appearance:theme";
+export const hideAmountsKey = "kasflow:appearance:hideAmounts";
 
 export interface Preferences {
   theme: Theme;
@@ -28,20 +30,42 @@ export function usePreferences() {
   return preferences;
 }
 
-export function readPreferences(): Preferences {
+function readLegacyPreferences(): Partial<Preferences> | null {
   try {
     const stored = localStorage.getItem(preferencesKey);
-    if (!stored) return defaultPreferences;
-    const value: Partial<Preferences> | null = JSON.parse(stored);
+    return stored === null ? null : JSON.parse(stored);
+  } catch {
+    return null;
+  }
+}
 
+export function readPreferences(
+  fallback: Preferences = defaultPreferences,
+): Preferences {
+  try {
+    const storedTheme = localStorage.getItem(themeKey);
+    const storedPrivacy = localStorage.getItem(hideAmountsKey);
+    const legacy =
+      storedTheme === null || storedPrivacy === null
+        ? readLegacyPreferences()
+        : null;
+    const theme = storedTheme ?? legacy?.theme;
     return {
-      theme:
-        value?.theme === "light" || value?.theme === "dark"
-          ? value.theme
-          : "system",
-      hideAmounts: value?.hideAmounts === true,
+      theme: theme === "light" || theme === "dark" ? theme : "system",
+      hideAmounts:
+        storedPrivacy === null
+          ? legacy?.hideAmounts === true
+          : storedPrivacy === "true",
     };
   } catch {
-    return defaultPreferences;
+    return fallback;
+  }
+}
+
+export function writePreference(key: string, value: Theme | boolean): void {
+  try {
+    localStorage.setItem(key, String(value));
+  } catch {
+    // Display preferences still work for the current session.
   }
 }

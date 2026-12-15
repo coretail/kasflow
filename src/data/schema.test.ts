@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { assertCalendarDate } from "../domain/calendar";
 import { entitySchemas } from "./schema";
 
 const meta = {
@@ -42,6 +43,7 @@ describe("transaction schema v1", () => {
     { amount: 0 },
     { amount: 1.5 },
     { date: "2026-02-30" },
+    { date: "0000-01-01" },
     { fee: 1 },
     { categoryId: null },
     { notes: undefined },
@@ -52,4 +54,29 @@ describe("transaction schema v1", () => {
       entitySchemas.transactions.safeParse({ ...expense, ...changes }).success,
     ).toBe(false);
   });
+});
+
+describe("stored opening dates", () => {
+  const account = {
+    ...meta,
+    name: "Rekening uji",
+    openingBalance: 0,
+    archivedAt: null,
+  };
+
+  it("rejects year zero in both storage and the domain calendar", () => {
+    const openingDate = "0000-01-01";
+    expect(
+      entitySchemas.accounts.safeParse({ ...account, openingDate }).success,
+    ).toBe(false);
+    expect(() => assertCalendarDate(openingDate)).toThrow(RangeError);
+  });
+
+  it.each(["0001-01-01", "2028-02-29", "9999-12-31"])(
+    "accepts %s in both storage and the domain calendar",
+    (openingDate) => {
+      const stored = entitySchemas.accounts.parse({ ...account, openingDate });
+      expect(() => assertCalendarDate(stored.openingDate)).not.toThrow();
+    },
+  );
 });
