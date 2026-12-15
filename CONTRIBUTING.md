@@ -10,4 +10,25 @@
 
 ## Local setup
 
-Application setup and development commands will be added with the Vite scaffold in Phase 0, PR-02. The product requirements are in `spec.md`; interface guidance is in `DESIGN.md`.
+Use Node.js 24.19.0 and npm 11.17.0. Install the committed dependency versions and start the development server:
+
+```sh
+npm ci
+npm run dev
+```
+
+Before opening a pull request, run the applicable checks. For the full scaffold check, use:
+
+```sh
+npm run format:check
+npm run lint
+npm run typecheck
+npm test
+npm run build
+npx playwright install chromium
+npm run test:e2e
+python scripts/check_markdown.py
+python -m unittest discover -s scripts/tests
+```
+
+Playwright serves the production build through `npm run preview`, so run `npm run build` before `npm run test:e2e`. `npm audit` reports known dependency advisories; review its output and do not use `--force` to apply breaking upgrades. The product requirements are in `spec.md`; interface guidance is in `DESIGN.md`.
