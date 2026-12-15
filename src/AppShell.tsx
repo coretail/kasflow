@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { NavLink, Outlet, useLocation } from "react-router";
+import StorageStatus from "./data/StorageStatus";
 import { usePreferences } from "./preferences/preferences";
 
 const menu = [
@@ -102,6 +103,7 @@ export default function AppShell() {
         ref={main}
         aria-labelledby="page-title"
       >
+        <StorageStatus />
         <Outlet />
       </main>
     </div>
