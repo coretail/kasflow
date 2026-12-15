@@ -1,8 +1,11 @@
 import { useEffect, useState, type ReactNode } from "react";
 import {
   PreferencesContext,
+  hideAmountsKey,
   preferencesKey,
   readPreferences,
+  themeKey,
+  writePreference,
 } from "./preferences";
 
 export default function PreferencesProvider({
@@ -17,24 +20,44 @@ export default function PreferencesProvider({
   }, [preferences.theme]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(preferencesKey, JSON.stringify(preferences));
-    } catch {
-      // Display preferences still work for the current session.
+    function syncPreferences(key: string | null) {
+      if (key === themeKey) {
+        setPreferences((current) => ({
+          ...current,
+          theme: readPreferences(current).theme,
+        }));
+      } else if (key === hideAmountsKey) {
+        setPreferences((current) => ({
+          ...current,
+          hideAmounts: readPreferences(current).hideAmounts,
+        }));
+      } else if (key === preferencesKey || key === null) {
+        setPreferences((current) => readPreferences(current));
+      }
     }
-  }, [preferences]);
+
+    const onStorage = (event: StorageEvent) => syncPreferences(event.key);
+    window.addEventListener("storage", onStorage);
+    syncPreferences(null);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
 
   return (
     <PreferencesContext.Provider
       value={{
         ...preferences,
-        setTheme: (theme) =>
-          setPreferences((current) => ({ ...current, theme })),
-        toggleAmounts: () =>
+        setTheme: (theme) => {
+          writePreference(themeKey, theme);
+          setPreferences((current) => ({ ...current, theme }));
+        },
+        toggleAmounts: () => {
+          const hideAmounts = !preferences.hideAmounts;
+          writePreference(hideAmountsKey, hideAmounts);
           setPreferences((current) => ({
             ...current,
-            hideAmounts: !current.hideAmounts,
-          })),
+            hideAmounts,
+          }));
+        },
       }}
     >
       {children}

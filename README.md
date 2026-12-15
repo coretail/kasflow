@@ -4,7 +4,7 @@ KasFlow is a local-first personal finance app. The product and interface require
 
 ## Project status
 
-Phase 0, PR-02 adds the React, Vite, and TypeScript scaffold and its development checks. Finance features have not been implemented.
+Phases 0 and 1 are merged. The app has a responsive shell, local IndexedDB storage, and tested finance and calendar functions. Account setup and daily transaction entry are planned for Phase 2.
 
 ## Development
 

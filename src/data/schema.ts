@@ -2,7 +2,9 @@ import { z } from "zod";
 
 export const idSchema = z.uuid();
 export const revisionSchema = z.int().positive();
-const calendarDate = z.iso.date();
+const calendarDate = z.iso.date().refine((date) => date >= "0001-01-01", {
+  message: "Tanggal harus berada antara tahun 0001 dan 9999.",
+});
 const timestamp = z.iso.datetime();
 const name = z.string().trim().min(1);
 const amount = z.int().positive();

@@ -94,3 +94,42 @@ test("keeps theme and amount privacy across routes and reloads", async ({
   await privacy.click();
   await expect(page.getByText("Belum tersedia")).toBeVisible();
 });
+
+test("syncs privacy and theme across tabs without overwriting the other preference", async ({
+  page,
+  context,
+}) => {
+  // Existing profiles saved both preferences under one key.
+  await page.goto("/");
+  await page.evaluate(() => {
+    localStorage.setItem(
+      "kasflow:appearance",
+      JSON.stringify({ theme: "light", hideAmounts: false }),
+    );
+  });
+  await page.reload();
+
+  const settings = await context.newPage();
+  await settings.goto("/pengaturan");
+  const theme = settings.getByLabel("Tema", { exact: true });
+  const privacyButton = (tab: typeof page) =>
+    tab.getByRole("button", { name: "Sembunyikan nominal" });
+
+  await expect(theme).toHaveValue("light");
+  await expect(privacyButton(settings)).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  await privacyButton(page).click();
+  await theme.selectOption("dark");
+
+  await expect(privacyButton(settings)).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await page.reload();
+  await expect(privacyButton(page)).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByText("Nominal disembunyikan")).toBeAttached();
+
+  await privacyButton(settings).click();
+  await expect(privacyButton(page)).toHaveAttribute("aria-pressed", "false");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+});
