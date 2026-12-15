@@ -1,5 +1,11 @@
 import { useRef, useState } from "react";
-import { Link, useLocation, useNavigate, useParams } from "react-router";
+import {
+  Link,
+  useLocation,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from "react-router";
 import type { Profile } from "../accounts/accounts";
 import { useProfile } from "../accounts/profile-context";
 import { asStorageError } from "../data/storage-error";
@@ -20,6 +26,7 @@ import {
 } from "./cash-records";
 import ConfirmDialog from "./ConfirmDialog";
 import { BalanceChanges, TransactionForm } from "./TransactionForm";
+import { LiabilityForm } from "../liabilities/LiabilityForm";
 
 const displayDate = new Intl.DateTimeFormat("id-ID", {
   timeZone: "UTC",
@@ -142,6 +149,13 @@ export function CashEditorPage() {
   const { state } = useProfile();
   const { id } = useParams();
   const location = useLocation();
+  const [searchParams] = useSearchParams();
+  const liabilityKind =
+    searchParams.get("jenis") === "paylater"
+      ? "paylater"
+      : searchParams.get("jenis") === "utang"
+        ? "debt"
+        : undefined;
   const origin: unknown = location.state?.returnTo;
   const returnTo = id
     ? `/riwayat/${id}`
@@ -154,13 +168,22 @@ export function CashEditorPage() {
   return (
     <>
       <PageTitle title={id ? "Ubah transaksi" : "Tambah catatan"} />
-      {state.status === "ready" && (
-        <Editor
-          key={id ?? "create"}
+      {state.status === "ready" && liabilityKind && !id ? (
+        <LiabilityForm
+          key={liabilityKind}
           profile={state.profile}
-          transactionId={id}
-          returnTo={returnTo}
+          presetKind={liabilityKind}
+          returnTo="/tagihan"
         />
+      ) : (
+        state.status === "ready" && (
+          <Editor
+            key={id ?? "create"}
+            profile={state.profile}
+            transactionId={id}
+            returnTo={returnTo}
+          />
+        )
       )}
     </>
   );

@@ -9,6 +9,11 @@ import {
   CashEditorPage,
 } from "./transactions/TransactionPages";
 import HistoryPage from "./history/HistoryPage";
+import {
+  BillDetailPage,
+  BillsPage,
+  LiabilityEditorPage,
+} from "./liabilities/LiabilityPages";
 
 export default function App() {
   return (
@@ -24,11 +29,9 @@ export default function App() {
             </Route>
             <Route path="baru" element={<CashEditorPage />} />
             <Route path="emas" element={<EmptyPage title="Tabungan emas" />} />
-            <Route path="tagihan" element={<EmptyPage title="Tagihan" />} />
-            <Route
-              path="tagihan/:id"
-              element={<EmptyPage title="Detail tagihan" />}
-            />
+            <Route path="tagihan" element={<BillsPage />} />
+            <Route path="tagihan/:id" element={<BillDetailPage />} />
+            <Route path="tagihan/:id/ubah" element={<LiabilityEditorPage />} />
             <Route path="pengaturan" element={<SettingsPage />} />
             <Route
               path="*"

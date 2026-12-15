@@ -83,20 +83,31 @@ export async function readProfile(
   read: Pick<RepositoryReader, "list">,
   today: string = todayInJakarta(new Date()),
 ) {
-  const [settings, accounts, transactions, categoryRows, liabilities] =
-    await Promise.all([
-      read.list("settings"),
-      read.list("accounts"),
-      read.list("transactions"),
-      read.list("categories"),
-      read.list("liabilities"),
-    ]);
+  const [
+    settings,
+    accounts,
+    transactions,
+    categoryRows,
+    liabilities,
+    installments,
+    payments,
+  ] = await Promise.all([
+    read.list("settings"),
+    read.list("accounts"),
+    read.list("transactions"),
+    read.list("categories"),
+    read.list("liabilities"),
+    read.list("installments"),
+    read.list("payments"),
+  ]);
   return {
     settings: settings[0],
     accounts,
     transactions,
     categories: categoryRows,
     liabilities,
+    installments,
+    payments,
     balances: actualBalances(accounts, transactions, today),
   };
 }

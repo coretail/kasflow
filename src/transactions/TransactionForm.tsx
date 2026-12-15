@@ -367,14 +367,28 @@ export function TransactionForm({
                 className="control"
                 value={draft.kind}
                 disabled={existing?.kind === "transfer"}
-                onChange={(event) =>
-                  change("kind", event.target.value as CashDraft["kind"])
-                }
+                onChange={(event) => {
+                  const value = event.target.value;
+                  if (value === "debt" || value === "paylater") {
+                    void navigate(
+                      `/baru?jenis=${value === "debt" ? "utang" : "paylater"}`,
+                      { replace: true },
+                    );
+                    return;
+                  }
+                  change("kind", value as CashDraft["kind"]);
+                }}
               >
                 {existing?.kind !== "transfer" && (
                   <>
                     <option value="expense">Pengeluaran</option>
                     <option value="income">Pemasukan</option>
+                  </>
+                )}
+                {!existing && (
+                  <>
+                    <option value="debt">Utang</option>
+                    <option value="paylater">PayLater</option>
                   </>
                 )}
                 {(!existing || existing.kind === "transfer") && (
