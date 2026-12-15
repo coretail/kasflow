@@ -3,7 +3,9 @@ import { StrictMode, useEffect, useRef, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useBeforeInputSelection } from "./useBeforeInputSelection";
 
-type Consume = () => { start: number; end: number } | undefined;
+type Consume = (
+  input?: HTMLInputElement,
+) => { start: number; end: number } | undefined;
 
 let latestConsume: Consume | undefined;
 
@@ -24,6 +26,7 @@ function Harness({ initiallyVisible = true }: { initiallyVisible?: boolean }) {
             data-money-input=""
             defaultValue="1.250"
           />
+          <input aria-label="biaya" data-money-input="" defaultValue="12.500" />
         </form>
       ) : (
         <p>hidden</p>
@@ -54,8 +57,8 @@ describe("useBeforeInputSelection lifecycle", () => {
     const input = nominalInput();
     input.setSelectionRange(1, 2);
     fireBeforeInput(input);
-    expect(latestConsume?.()).toEqual({ start: 1, end: 2 });
-    expect(latestConsume?.()).toBeUndefined();
+    expect(latestConsume?.(input)).toEqual({ start: 1, end: 2 });
+    expect(latestConsume?.(input)).toBeUndefined();
   });
 
   it("reattaches when the form element is replaced and ignores the old one", () => {
@@ -63,20 +66,20 @@ describe("useBeforeInputSelection lifecycle", () => {
     const first = nominalInput();
     first.setSelectionRange(0, 5);
     fireBeforeInput(first);
-    expect(latestConsume?.()).toEqual({ start: 0, end: 5 });
+    expect(latestConsume?.(first)).toEqual({ start: 0, end: 5 });
 
     fireEvent.click(screen.getByRole("button", { name: "toggle" }));
     expect(screen.queryByLabelText("nominal")).toBeNull();
     // Dispatching on the detached element must not capture anything.
     fireBeforeInput(first);
-    expect(latestConsume?.()).toBeUndefined();
+    expect(latestConsume?.(first)).toBeUndefined();
 
     fireEvent.click(screen.getByRole("button", { name: "toggle" }));
     const second = nominalInput();
     expect(second).not.toBe(first);
     second.setSelectionRange(2, 3);
     fireBeforeInput(second);
-    expect(latestConsume?.()).toEqual({ start: 2, end: 3 });
+    expect(latestConsume?.(second)).toEqual({ start: 2, end: 3 });
   });
 
   it("attaches when the form first appears after starting hidden", () => {
@@ -88,7 +91,7 @@ describe("useBeforeInputSelection lifecycle", () => {
     const input = nominalInput();
     input.setSelectionRange(4, 5);
     fireBeforeInput(input);
-    expect(latestConsume?.()).toEqual({ start: 4, end: 5 });
+    expect(latestConsume?.(input)).toEqual({ start: 4, end: 5 });
   });
 
   it("removes the listener on unmount without leaking duplicates", () => {
@@ -109,7 +112,7 @@ describe("useBeforeInputSelection lifecycle", () => {
     expect(removed).toHaveLength(added.length);
     // The detached input no longer feeds the consumer after unmount.
     fireBeforeInput(input);
-    expect(latestConsume?.()).toBeUndefined();
+    expect(latestConsume?.(input)).toBeUndefined();
   });
 
   it("still captures under StrictMode double effects", () => {
@@ -121,7 +124,36 @@ describe("useBeforeInputSelection lifecycle", () => {
     const input = nominalInput();
     input.setSelectionRange(1, 2);
     fireBeforeInput(input);
-    expect(latestConsume?.()).toEqual({ start: 1, end: 2 });
-    expect(latestConsume?.()).toBeUndefined();
+    expect(latestConsume?.(input)).toEqual({ start: 1, end: 2 });
+    expect(latestConsume?.(input)).toBeUndefined();
+  });
+
+  it("expires a capture that no input event consumed (no-op edit)", async () => {
+    render(<Harness />);
+    const input = nominalInput();
+    input.value = "12.500";
+    input.setSelectionRange(6, 6);
+    // A real Delete at the end fires beforeinput but produces no input
+    // event and no value change; the capture must not survive it.
+    fireBeforeInput(input);
+    // No input event follows (the no-op edit): once the next macrotask
+    // runs, the capture must be gone.
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(latestConsume?.(input)).toBeUndefined();
+    // A later genuine capture still works.
+    input.setSelectionRange(2, 3);
+    fireBeforeInput(input);
+    expect(latestConsume?.(input)).toEqual({ start: 2, end: 3 });
+  });
+
+  it("does not hand a capture to a different field", () => {
+    render(<Harness />);
+    const nominal = nominalInput();
+    const biaya = screen.getByLabelText("biaya") as HTMLInputElement;
+    nominal.setSelectionRange(1, 2);
+    fireBeforeInput(nominal);
+    expect(latestConsume?.(biaya)).toBeUndefined();
+    // The mismatched consume also discards the capture.
+    expect(latestConsume?.(nominal)).toBeUndefined();
   });
 });

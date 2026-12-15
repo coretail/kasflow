@@ -163,7 +163,7 @@ export function TransactionForm({
       caret: selectionStart ?? value.length,
       inputType: native instanceof InputEvent ? native.inputType : undefined,
       data: native instanceof InputEvent ? native.data : null,
-      selectionBefore: consumeSelectionBefore(),
+      selectionBefore: consumeSelectionBefore(control),
     });
     scheduleCaretRestore(field, next.text, next.caret);
     change(field, next.text);

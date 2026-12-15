@@ -126,7 +126,7 @@ export default function AccountForm({
             native instanceof InputEvent ? native.inputType : undefined,
           data: native instanceof InputEvent ? native.data : null,
           signed: true,
-          selectionBefore: consumeSelectionBefore(),
+          selectionBefore: consumeSelectionBefore(control),
         });
         scheduleCaretRestore("openingBalance", next.text, next.caret);
         change(field, next.text);
