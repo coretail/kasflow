@@ -9,6 +9,7 @@ import {
   addAccount,
   archiveAccount,
   correctAccount,
+  parseAccountDraft,
   previewCorrection,
   startProfile,
 } from "./accounts";
@@ -47,6 +48,30 @@ async function createProfile(repo: LocalRepository) {
   if (!account) throw new Error("Test requires an account");
   return account;
 }
+
+it("accepts zero and negative opening balances but rejects fractions and overflow", () => {
+  const base = { name: "Tunai", openingDate: today };
+  expect(
+    parseAccountDraft({ ...base, openingBalance: "0" }, today),
+  ).toMatchObject({ openingBalance: 0 });
+  expect(
+    parseAccountDraft({ ...base, openingBalance: "-12.500" }, today),
+  ).toMatchObject({ openingBalance: -12_500 });
+  for (const openingBalance of [
+    "12.50",
+    "12,50",
+    "1.000,50",
+    "9007199254740992",
+  ]) {
+    let thrown: unknown;
+    try {
+      parseAccountDraft({ ...base, openingBalance }, today);
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toMatchObject({ field: "openingBalance" });
+  }
+});
 
 it("initializes once even when two tabs start together and the winning request is retried", async () => {
   const { first, second } = setup();

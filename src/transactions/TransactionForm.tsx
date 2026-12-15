@@ -11,6 +11,7 @@ import type { Profile } from "../accounts/accounts";
 import { useProfile } from "../accounts/profile-context";
 import { asStorageError } from "../data/storage-error";
 import { todayInJakarta } from "../domain/calendar";
+import { formatRupiahInput } from "../domain/money";
 import Nominal from "../Nominal";
 import { usePreferences } from "../preferences/preferences";
 import {
@@ -29,27 +30,6 @@ import ConfirmDialog from "./ConfirmDialog";
 const integerFormat = new Intl.NumberFormat("id-ID", {
   maximumFractionDigits: 0,
 });
-
-function withSeparators(raw: string, selection: number, event: Event) {
-  const input = event as InputEvent;
-  const digitsOnly = /^[0-9.]+$/.test(raw);
-  const modifiesDigits =
-    input.inputType?.startsWith("delete") || /^\d+$/.test(input.data ?? "");
-  const validGrouping = /^(?:\d+|\d{1,3}(?:\.\d{3})+)$/.test(raw);
-  if (!digitsOnly || (!modifiesDigits && !validGrouping))
-    return { text: raw, caret: selection };
-  const amount = Number(raw.replaceAll(".", ""));
-  if (!Number.isSafeInteger(amount)) return { text: raw, caret: selection };
-  const text = integerFormat.format(amount);
-  const digitsBefore = raw.slice(0, selection).replaceAll(".", "").length;
-  let caret = 0;
-  let count = 0;
-  while (caret < text.length && count < digitsBefore) {
-    if (text[caret] !== ".") count++;
-    caret++;
-  }
-  return { text, caret };
-}
 
 export function BalanceChanges({
   impacts,
@@ -168,11 +148,14 @@ export function TransactionForm({
   ) {
     const control = event.currentTarget;
     const { value, selectionStart } = control;
-    const next = withSeparators(
-      value,
-      selectionStart ?? value.length,
-      event.nativeEvent,
-    );
+    const native = event.nativeEvent;
+    const next = formatRupiahInput({
+      previous: draft[field] ?? "",
+      raw: value,
+      caret: selectionStart ?? value.length,
+      inputType: native instanceof InputEvent ? native.inputType : undefined,
+      data: native instanceof InputEvent ? native.data : null,
+    });
     change(field, next.text);
     requestAnimationFrame(() => {
       if (document.activeElement === control)

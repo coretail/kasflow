@@ -8,6 +8,7 @@ import {
   commitCash,
   isDailyTransaction,
   transactionInput,
+  transferAmounts,
   type CashDraft,
 } from "./cash-records";
 import { commitCategory } from "./categories";
@@ -69,6 +70,50 @@ it("rejects zero, invalid dates and mismatched categories at the write boundary"
           kind: "create",
           id: crypto.randomUUID(),
           draft: { ...draft, ...override },
+        },
+        today,
+      ),
+    ).rejects.toMatchObject({ field });
+  }
+  expect(await repo.list("transactions")).toEqual([]);
+});
+
+it("rejects fractional amounts and fees at the write boundary but accepts a zero fee", async () => {
+  const { repo, draft } = await setup();
+  expect(transferAmounts("1000", "")).toEqual({
+    amount: 1000,
+    fee: 0,
+    debit: 1000,
+  });
+  expect(transferAmounts("1000", "0")).toEqual({
+    amount: 1000,
+    fee: 0,
+    debit: 1000,
+  });
+  for (const [amount, fee, field] of [
+    ["12.50", "", "amount"],
+    ["0", "", "amount"],
+    ["-1", "", "amount"],
+    ["1000", "12.50", "fee"],
+    ["1000", "1.000,50", "fee"],
+    ["1000", "-1", "fee"],
+  ] as const) {
+    let thrown: unknown;
+    try {
+      transferAmounts(amount, fee);
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toMatchObject({ field });
+    if (field !== "amount") continue;
+    await expect(
+      commitCash(
+        repo,
+        crypto.randomUUID(),
+        {
+          kind: "create",
+          id: crypto.randomUUID(),
+          draft: { ...draft, amount, fee },
         },
         today,
       ),

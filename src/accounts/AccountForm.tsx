@@ -1,6 +1,6 @@
 import { useId, useRef, useState, type FormEvent } from "react";
 import { asStorageError } from "../data/storage-error";
-import { parseRupiah } from "../domain/money";
+import { formatRupiahInput, parseRupiah } from "../domain/money";
 import Nominal from "../Nominal";
 import { usePreferences } from "../preferences/preferences";
 import { AccountInputError, type AccountDraft } from "./accounts";
@@ -105,8 +105,29 @@ export default function AccountForm({
       id: `${prefix}-${field}`,
       name: field,
       value: draft[field],
-      onChange: (event: React.ChangeEvent<HTMLInputElement>) =>
-        change(field, event.target.value),
+      onChange: (event: React.ChangeEvent<HTMLInputElement>) => {
+        if (field !== "openingBalance") {
+          change(field, event.target.value);
+          return;
+        }
+        const control = event.currentTarget;
+        const { value, selectionStart } = control;
+        const native = event.nativeEvent;
+        const next = formatRupiahInput({
+          previous: draft.openingBalance,
+          raw: value,
+          caret: selectionStart ?? value.length,
+          inputType:
+            native instanceof InputEvent ? native.inputType : undefined,
+          data: native instanceof InputEvent ? native.data : null,
+          signed: true,
+        });
+        change(field, next.text);
+        requestAnimationFrame(() => {
+          if (document.activeElement === control)
+            control.setSelectionRange(next.caret, next.caret);
+        });
+      },
       "aria-invalid": error?.field === field || undefined,
       "aria-describedby":
         error?.field === field ? `${prefix}-error` : undefined,
