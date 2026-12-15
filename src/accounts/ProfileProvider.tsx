@@ -16,7 +16,7 @@ export default function ProfileProvider({ children }: { children: ReactNode }) {
   useEffect(
     () =>
       repo.observeSnapshot(
-        ["settings", "accounts", "transactions", "categories"],
+        ["settings", "accounts", "transactions", "categories", "liabilities"],
         readProfile,
         (profile) => setState({ status: "ready", profile }),
         (error) => setState({ status: "error", error }),

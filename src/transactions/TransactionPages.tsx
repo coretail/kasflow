@@ -5,6 +5,8 @@ import { useProfile } from "../accounts/profile-context";
 import { asStorageError } from "../data/storage-error";
 import { todayInJakarta } from "../domain/calendar";
 import { addRupiah } from "../domain/money";
+import { historyEntries } from "../history/history";
+import SourceDetail from "../history/SourceDetail";
 import Nominal from "../Nominal";
 import PageTitle from "../PageTitle";
 import { usePreferences } from "../preferences/preferences";
@@ -101,20 +103,6 @@ export function CashRows({
         </li>
       ))}
     </ul>
-  );
-}
-
-export function LedgerPage() {
-  const { state } = useProfile();
-  return (
-    <>
-      <PageTitle title="Riwayat" />
-      {state.status === "ready" && (
-        <section className="panel max-w-[720px]" aria-label="Daftar transaksi">
-          <CashRows profile={state.profile} />
-        </section>
-      )}
-    </>
   );
 }
 
@@ -364,12 +352,19 @@ export function CashDetailPage() {
   const { state } = useProfile();
   const profile = state.status === "ready" ? state.profile : undefined;
   const row = profile?.transactions.find((item) => item.id === id);
+  const entries =
+    profile && (!row || !isEditableCash(row))
+      ? historyEntries(profile.transactions, profile.liabilities)
+      : [];
+  const source = entries.find((item) => item.id === id);
   return (
     <>
       <PageTitle title="Detail transaksi" />
       {profile &&
         (row && isEditableCash(row) ? (
           <Detail key={row.id} row={row} profile={profile} />
+        ) : source ? (
+          <SourceDetail profile={profile} entry={source} entries={entries} />
         ) : (
           <section className="panel cash-editor">
             <p>Transaksi tidak ditemukan.</p>

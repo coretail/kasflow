@@ -7,8 +7,8 @@ import PreferencesProvider from "./preferences/PreferencesProvider";
 import {
   CashDetailPage,
   CashEditorPage,
-  LedgerPage,
 } from "./transactions/TransactionPages";
+import HistoryPage from "./history/HistoryPage";
 
 export default function App() {
   return (
@@ -18,9 +18,10 @@ export default function App() {
           <Route element={<AppShell />}>
             <Route index element={<HomePage />} />
             <Route path="mulai" element={<OnboardingPage />} />
-            <Route path="riwayat" element={<LedgerPage />} />
-            <Route path="riwayat/:id" element={<CashDetailPage />} />
-            <Route path="riwayat/:id/ubah" element={<CashEditorPage />} />
+            <Route path="riwayat" element={<HistoryPage />}>
+              <Route path=":id" element={<CashDetailPage />} />
+              <Route path=":id/ubah" element={<CashEditorPage />} />
+            </Route>
             <Route path="baru" element={<CashEditorPage />} />
             <Route path="emas" element={<EmptyPage title="Tabungan emas" />} />
             <Route path="tagihan" element={<EmptyPage title="Tagihan" />} />

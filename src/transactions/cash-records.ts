@@ -62,7 +62,7 @@ export function latestFirst(rows: readonly Transaction[]) {
   return rows.toSorted(
     (a, b) =>
       b.date.localeCompare(a.date) ||
-      b.createdAt.localeCompare(a.createdAt) ||
+      Date.parse(b.createdAt) - Date.parse(a.createdAt) ||
       b.id.localeCompare(a.id),
   );
 }

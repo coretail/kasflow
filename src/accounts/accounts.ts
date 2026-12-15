@@ -80,17 +80,20 @@ export function parseAccountDraft(
 }
 
 export async function readProfile(read: RepositoryReader) {
-  const [settings, accounts, transactions, categoryRows] = await Promise.all([
-    read.list("settings"),
-    read.list("accounts"),
-    read.list("transactions"),
-    read.list("categories"),
-  ]);
+  const [settings, accounts, transactions, categoryRows, liabilities] =
+    await Promise.all([
+      read.list("settings"),
+      read.list("accounts"),
+      read.list("transactions"),
+      read.list("categories"),
+      read.list("liabilities"),
+    ]);
   return {
     settings: settings[0],
     accounts,
     transactions,
     categories: categoryRows,
+    liabilities,
     balances: actualBalances(
       accounts,
       transactions,
