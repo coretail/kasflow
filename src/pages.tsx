@@ -7,7 +7,7 @@ import { reportPeriod, todayInJakarta } from "./domain/calendar";
 import { periodCashFlow } from "./domain/cash-flow";
 import PageTitle from "./PageTitle";
 import { usePreferences, type Theme } from "./preferences/preferences";
-import { DailyRows } from "./transactions/TransactionPages";
+import { CashRows } from "./transactions/TransactionPages";
 
 export function HomePage() {
   const { state } = useProfile();
@@ -68,7 +68,7 @@ export function HomePage() {
             <>
               <p>Arus kas bersih bulan ini</p>
               <Nominal value={net} signed />
-              <DailyRows profile={profile} limit={5} />
+              <CashRows profile={profile} limit={5} />
               {profile.transactions.length > 0 && (
                 <Link className="text-link" to="/riwayat">
                   Lihat semua transaksi

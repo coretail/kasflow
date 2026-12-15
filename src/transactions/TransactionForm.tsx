@@ -19,9 +19,10 @@ import {
   commitCash,
   latestActiveAccount,
   transactionInput,
+  transferAmounts,
   type BalanceImpact,
   type CashDraft,
-  type DailyTransaction,
+  type EditableCash,
 } from "./cash-records";
 import ConfirmDialog from "./ConfirmDialog";
 
@@ -82,14 +83,15 @@ export function BalanceChanges({
   );
 }
 
-function initialDraft(
-  profile: Profile,
-  existing?: DailyTransaction,
-): CashDraft {
+function initialDraft(profile: Profile, existing?: EditableCash): CashDraft {
   if (existing)
     return {
       ...existing,
       amount: integerFormat.format(existing.amount),
+      categoryId: existing.categoryId ?? "",
+      destinationId: existing.destinationId ?? "",
+      fee:
+        existing.kind === "transfer" ? integerFormat.format(existing.fee) : "",
       notes: existing.notes ?? "",
     };
   return {
@@ -109,7 +111,7 @@ export function TransactionForm({
   returnTo,
 }: {
   profile: Profile;
-  existing?: DailyTransaction;
+  existing?: EditableCash;
   returnTo: string;
 }) {
   const { repo } = useProfile();
@@ -154,20 +156,28 @@ export function TransactionForm({
       ...current,
       [field]: value,
       ...(field === "kind" ? { categoryId: "" } : {}),
+      ...(field === "accountId" && value === current.destinationId
+        ? { destinationId: "" }
+        : {}),
     }));
   }
 
-  function amountChange(event: ChangeEvent<HTMLInputElement>) {
-    const { value, selectionStart } = event.currentTarget;
+  function amountChange(
+    field: "amount" | "fee",
+    event: ChangeEvent<HTMLInputElement>,
+  ) {
+    const control = event.currentTarget;
+    const { value, selectionStart } = control;
     const next = withSeparators(
       value,
       selectionStart ?? value.length,
       event.nativeEvent,
     );
-    change("amount", next.text);
-    requestAnimationFrame(() =>
-      amountField.current?.setSelectionRange(next.caret, next.caret),
-    );
+    change(field, next.text);
+    requestAnimationFrame(() => {
+      if (document.activeElement === control)
+        control.setSelectionRange(next.caret, next.caret);
+    });
   }
 
   function getImpact() {
@@ -251,11 +261,30 @@ export function TransactionForm({
   const selectedAccount = activeAccounts.find(
     ({ id }) => id === draft.accountId,
   );
+  const transfer = draft.kind === "transfer";
+  const selectedDestination = transfer
+    ? activeAccounts.find(({ id }) => id === draft.destinationId)
+    : undefined;
+  const minimumDate = [
+    selectedAccount?.openingDate,
+    selectedDestination?.openingDate,
+  ]
+    .filter((date) => date !== undefined)
+    .sort()
+    .at(-1);
+  let breakdown: ReturnType<typeof transferAmounts> | undefined;
+  if (transfer && !hideAmounts && draft.amount) {
+    try {
+      breakdown = transferAmounts(draft.amount, draft.fee);
+    } catch {
+      // Invalid values are reported next to their fields on submit.
+    }
+  }
   let forecast: BalanceImpact[] | undefined;
   if (
     !hideAmounts &&
     draft.amount &&
-    draft.categoryId &&
+    (transfer ? draft.destinationId : draft.categoryId) &&
     draft.accountId &&
     draft.date
   ) {
@@ -338,16 +367,22 @@ export function TransactionForm({
                 {...metadata("kind")}
                 className="control"
                 value={draft.kind}
+                disabled={existing?.kind === "transfer"}
                 onChange={(event) =>
-                  change(
-                    "kind",
-                    event.target.value === "income" ? "income" : "expense",
-                  )
+                  change("kind", event.target.value as CashDraft["kind"])
                 }
               >
-                <option value="expense">Pengeluaran</option>
-                <option value="income">Pemasukan</option>
+                {existing?.kind !== "transfer" && (
+                  <>
+                    <option value="expense">Pengeluaran</option>
+                    <option value="income">Pemasukan</option>
+                  </>
+                )}
+                {(!existing || existing.kind === "transfer") && (
+                  <option value="transfer">Transfer</option>
+                )}
               </select>
+              {fieldError("kind")}
             </div>
             <div className="account-field">
               <label htmlFor={`${fieldId}-amount`}>Nominal</label>
@@ -361,7 +396,7 @@ export function TransactionForm({
                   autoComplete="off"
                   required
                   value={draft.amount}
-                  onChange={amountChange}
+                  onChange={(event) => amountChange("amount", event)}
                 />
               </div>
               {fieldError("amount")}
@@ -377,32 +412,36 @@ export function TransactionForm({
               />
               {fieldError("title")}
             </div>
+            {!transfer && (
+              <div className="account-field">
+                <label htmlFor={`${fieldId}-categoryId`}>Kategori</label>
+                <select
+                  {...metadata("categoryId")}
+                  className="control"
+                  value={draft.categoryId}
+                  onChange={(e) => change("categoryId", e.target.value)}
+                  required
+                >
+                  <option value="">Pilih kategori</option>
+                  {availableCategories.map((category) => (
+                    <option key={category.id} value={category.id}>
+                      {category.name}
+                      {category.archivedAt ? " (arsip)" : ""}
+                    </option>
+                  ))}
+                </select>
+                {fieldError("categoryId")}
+                {availableCategories.length === 0 && (
+                  <Link className="text-link" to="/pengaturan">
+                    Kelola kategori
+                  </Link>
+                )}
+              </div>
+            )}
             <div className="account-field">
-              <label htmlFor={`${fieldId}-categoryId`}>Kategori</label>
-              <select
-                {...metadata("categoryId")}
-                className="control"
-                value={draft.categoryId}
-                onChange={(e) => change("categoryId", e.target.value)}
-                required
-              >
-                <option value="">Pilih kategori</option>
-                {availableCategories.map((category) => (
-                  <option key={category.id} value={category.id}>
-                    {category.name}
-                    {category.archivedAt ? " (arsip)" : ""}
-                  </option>
-                ))}
-              </select>
-              {fieldError("categoryId")}
-              {availableCategories.length === 0 && (
-                <Link className="text-link" to="/pengaturan">
-                  Kelola kategori
-                </Link>
-              )}
-            </div>
-            <div className="account-field">
-              <label htmlFor={`${fieldId}-accountId`}>Rekening</label>
+              <label htmlFor={`${fieldId}-accountId`}>
+                {transfer ? "Rekening asal" : "Rekening"}
+              </label>
               <select
                 {...metadata("accountId")}
                 className="control"
@@ -419,13 +458,89 @@ export function TransactionForm({
               </select>
               {fieldError("accountId")}
             </div>
+            {transfer && (
+              <>
+                <div className="account-field">
+                  <label htmlFor={`${fieldId}-destinationId`}>
+                    Rekening tujuan
+                  </label>
+                  <select
+                    {...metadata("destinationId")}
+                    className="control"
+                    value={draft.destinationId ?? ""}
+                    onChange={(event) =>
+                      change("destinationId", event.target.value)
+                    }
+                    required
+                  >
+                    <option value="">Pilih rekening tujuan</option>
+                    {activeAccounts
+                      .filter(({ id }) => id !== draft.accountId)
+                      .map((account) => (
+                        <option key={account.id} value={account.id}>
+                          {account.name}
+                        </option>
+                      ))}
+                  </select>
+                  {fieldError("destinationId")}
+                  {activeAccounts.length < 2 && (
+                    <Link className="text-link" to="/pengaturan">
+                      Tambahkan rekening tujuan
+                    </Link>
+                  )}
+                </div>
+                <div className="account-field">
+                  <label htmlFor={`${fieldId}-fee`}>
+                    Biaya transfer (opsional)
+                  </label>
+                  <div className="cash-amount">
+                    <span aria-hidden="true">Rp</span>
+                    <input
+                      {...metadata("fee")}
+                      className="control"
+                      inputMode="numeric"
+                      autoComplete="off"
+                      placeholder="0"
+                      value={draft.fee ?? ""}
+                      onChange={(event) => amountChange("fee", event)}
+                    />
+                  </div>
+                  {fieldError("fee")}
+                </div>
+                {breakdown && (
+                  <dl
+                    className="account-preview cash-impacts"
+                    aria-label="Ringkasan transfer"
+                  >
+                    <div>
+                      <dt>Masuk ke rekening tujuan</dt>
+                      <dd>
+                        <Nominal value={breakdown.amount} />
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Biaya transfer</dt>
+                      <dd>
+                        <Nominal value={breakdown.fee} />
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Total debit rekening asal</dt>
+                      <dd>
+                        <Nominal value={breakdown.debit} />
+                      </dd>
+                    </div>
+                  </dl>
+                )}
+              </>
+            )}
             <div className="account-field">
               <label htmlFor={`${fieldId}-date`}>Tanggal</label>
               <input
                 {...metadata("date")}
                 className="control"
                 type="date"
-                min={selectedAccount?.openingDate}
+                min={minimumDate}
                 max={today}
                 value={draft.date}
                 onChange={(e) => change("date", e.target.value)}

@@ -8,7 +8,12 @@ import {
   validatePostingDate,
   type CashTransaction,
 } from "../domain/cash-flow";
-import { parseRupiah, positiveRupiah } from "../domain/money";
+import {
+  addRupiah,
+  nonnegativeRupiah,
+  parseRupiah,
+  positiveRupiah,
+} from "../domain/money";
 
 type Account = Entity<"accounts">;
 type Category = Entity<"categories">;
@@ -18,14 +23,20 @@ export type DailyTransaction = Extract<
   { kind: "income" | "expense" }
 >;
 export type DailyKind = DailyTransaction["kind"];
-type Input = Omit<DailyTransaction, "createdAt" | "updatedAt" | "revision">;
+export type TransferTransaction = Extract<Transaction, { kind: "transfer" }>;
+export type EditableCash = DailyTransaction | TransferTransaction;
+type Input =
+  | Omit<DailyTransaction, "createdAt" | "updatedAt" | "revision">
+  | Omit<TransferTransaction, "createdAt" | "updatedAt" | "revision">;
 
 export interface CashDraft {
-  kind: DailyKind;
+  kind: EditableCash["kind"];
   amount: string;
   title: string;
   accountId: string;
   categoryId: string;
+  destinationId?: string;
+  fee?: string;
   date: string;
   notes: string;
 }
@@ -41,6 +52,10 @@ export class CashInputError extends StorageError {
 
 export function isDailyTransaction(row: Transaction): row is DailyTransaction {
   return row.kind === "income" || row.kind === "expense";
+}
+
+export function isEditableCash(row: Transaction): row is EditableCash {
+  return isDailyTransaction(row) || row.kind === "transfer";
 }
 
 export function latestFirst(rows: readonly Transaction[]) {
@@ -71,25 +86,80 @@ export function latestActiveAccount(
   );
 }
 
-export function transactionInput(
-  id: string,
-  draft: CashDraft,
-  accounts: readonly Account[],
-  categories: readonly Category[],
-  today: string,
-  previous?: DailyTransaction,
-): Input {
-  let amount: number;
+function readAmount(raw: string) {
   try {
-    amount = positiveRupiah(parseRupiah(draft.amount));
+    return positiveRupiah(parseRupiah(raw));
   } catch {
     throw new CashInputError(
       "amount",
       "Isi nominal Rupiah lebih dari Rp0, tanpa pecahan dan dalam batas angka aman.",
     );
   }
+}
+
+export function transferAmounts(rawAmount: string, rawFee = "") {
+  const amount = readAmount(rawAmount);
+  try {
+    const fee = rawFee.trim() ? nonnegativeRupiah(parseRupiah(rawFee)) : 0;
+    return { amount, fee, debit: addRupiah(amount, fee) };
+  } catch {
+    throw new CashInputError(
+      "fee",
+      "Isi biaya Rupiah mulai dari Rp0. Nominal ditambah biaya harus dalam batas angka aman.",
+    );
+  }
+}
+
+export function transactionInput(
+  id: string,
+  draft: CashDraft,
+  accounts: readonly Account[],
+  categories: readonly Category[],
+  today: string,
+  previous?: EditableCash,
+): Input {
+  const amount = readAmount(draft.amount);
   const title = draft.title.trim();
   if (!title) throw new CashInputError("title", "Isi judul transaksi.");
+  if (draft.kind === "transfer") {
+    const account = accounts.find(({ id }) => id === draft.accountId);
+    if (!account || account.archivedAt !== null)
+      throw new CashInputError("accountId", "Pilih rekening asal yang aktif.");
+    const destination = accounts.find(({ id }) => id === draft.destinationId);
+    if (!destination || destination.archivedAt !== null)
+      throw new CashInputError(
+        "destinationId",
+        "Pilih rekening tujuan yang aktif.",
+      );
+    if (destination.id === account.id)
+      throw new CashInputError(
+        "destinationId",
+        "Rekening tujuan harus berbeda dari rekening asal.",
+      );
+    const { fee } = transferAmounts(draft.amount, draft.fee);
+    try {
+      validatePostingDate(draft.date, today, [account, destination]);
+    } catch {
+      throw new CashInputError(
+        "date",
+        "Pilih tanggal sejak kedua rekening tersedia sampai hari ini.",
+      );
+    }
+    return {
+      id,
+      kind: "transfer",
+      title,
+      amount,
+      fee,
+      accountId: account.id,
+      destinationId: destination.id,
+      categoryId: null,
+      liabilityId: null,
+      gold: null,
+      date: draft.date,
+      notes: draft.notes.trim() || null,
+    };
+  }
   const category = categories.find(({ id }) => id === draft.categoryId);
   if (
     !category ||
@@ -138,12 +208,20 @@ export function cashImpact(
   accounts: readonly Account[],
   rows: readonly Transaction[],
   today: string,
-  before?: DailyTransaction,
+  before?: EditableCash,
   after?: Input,
 ): BalanceImpact[] {
+  const affectedIds = (row?: {
+    accountId: string;
+    destinationId?: string | null;
+  }) =>
+    [row?.accountId, row?.destinationId].filter(
+      (id): id is string => typeof id === "string",
+    );
   if (
-    before &&
-    accounts.find(({ id }) => id === before.accountId)?.archivedAt !== null
+    affectedIds(before).some(
+      (id) => accounts.find((row) => row.id === id)?.archivedAt !== null,
+    )
   ) {
     throw new StorageError("account-archived");
   }
@@ -160,9 +238,7 @@ export function cashImpact(
     );
     for (const date of dates)
       periodCashFlow(changedRows, reportPeriod("monthly", date));
-    const ids = new Set(
-      [before?.accountId, after?.accountId].filter((id) => id !== undefined),
-    );
+    const ids = new Set([...affectedIds(before), ...affectedIds(after)]);
     return [...ids].map((accountId) => ({
       accountId,
       before: oldBalances.get(accountId) ?? 0,
@@ -229,11 +305,11 @@ export function commitCash(
       ]);
       if (!settings.length) throw new StorageError("profile-required");
       const stored = rows.find(({ id }) => id === change.id);
-      let current: DailyTransaction | undefined;
+      let current: EditableCash | undefined;
       if (change.kind !== "create") {
         if (
           !stored ||
-          !isDailyTransaction(stored) ||
+          !isEditableCash(stored) ||
           stored.revision !== change.revision
         ) {
           throw new StorageError("stale");
@@ -253,6 +329,15 @@ export function commitCash(
             expectedRevision: change.revision,
           },
         ];
+      }
+      if (
+        current &&
+        (current.kind === "transfer") !== (change.draft.kind === "transfer")
+      ) {
+        throw new CashInputError(
+          "kind",
+          "Jenis transfer terkunci saat mengubah transaksi.",
+        );
       }
       const value = transactionInput(
         change.id,
