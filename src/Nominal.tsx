@@ -1,10 +1,5 @@
+import { formatRupiah } from "./domain/money";
 import { usePreferences } from "./preferences/preferences";
-
-const rupiah = new Intl.NumberFormat("id-ID", {
-  style: "currency",
-  currency: "IDR",
-  maximumFractionDigits: 0,
-});
 
 export default function Nominal({ value }: { value: number | null }) {
   const { hideAmounts } = usePreferences();
@@ -20,9 +15,7 @@ export default function Nominal({ value }: { value: number | null }) {
 
   return (
     <span className="nominal">
-      {value === null
-        ? "Belum tersedia"
-        : rupiah.format(value).replace(/\s/gu, "")}
+      {value === null ? "Belum tersedia" : formatRupiah(value)}
     </span>
   );
 }

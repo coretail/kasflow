@@ -20,6 +20,8 @@
     "test:e2e": "node scripts/test-e2e.mjs"
   },
   "dependencies": {
+    "@date-fns/utc": "^2.1.1",
+    "date-fns": "^4.4.0",
     "dexie": "^4.4.7",
     "lucide-react": "^1.91.0",
     "react": "^19.3.1",
