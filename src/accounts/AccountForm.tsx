@@ -62,7 +62,8 @@ export default function AccountForm({
   const saving = useRef(false);
   const formRef = useRef<HTMLFormElement>(null);
   const confirmRef = useRef<HTMLHeadingElement>(null);
-  const consumeSelectionBefore = useBeforeInputSelection(formRef);
+  const { attachForm, consumeSelectionBefore } =
+    useBeforeInputSelection(formRef);
   const scheduleCaretRestore = useCaretRestore(formRef, draft);
 
   function change(field: keyof AccountDraft, value: string) {
@@ -148,7 +149,7 @@ export default function AccountForm({
 
   return (
     <form
-      ref={formRef}
+      ref={attachForm}
       onSubmit={(event) => void submit(event)}
       className="account-form"
       noValidate

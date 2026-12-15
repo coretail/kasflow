@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useRef, type RefObject } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 
 /**
  * Captures the selection of `data-money-input` fields before the browser
@@ -10,19 +16,39 @@ import { useCallback, useEffect, useRef, type RefObject } from "react";
  * the synthetic `onBeforeInput` handler does not fire for delete
  * operations (`deleteContentForward`/`deleteContentBackward`), while the
  * native event always fires before the mutation with the pre-edit
- * selection intact. The listener is attached to the form (beforeinput
- * bubbles from the field) and removed on cleanup, so StrictMode remounts
- * and form unmounts cannot leak or duplicate it. Each captured selection
- * is consumed — and cleared — by the next money-field change.
+ * selection intact.
+ *
+ * The listener follows the form element's identity through a callback
+ * ref: the returned `attachForm` must be used as the form's `ref`. The
+ * underlying object ref stays current for other consumers, while each
+ * new element attaches its own listener and the previous element's
+ * listener is removed; any captured selection is discarded whenever the
+ * element changes or goes away. This keeps the listener working when the
+ * form is unmounted and remounted — for example when privacy mode hides
+ * and re-shows the amount fields — or first appears already mounted.
+ * Each captured selection is additionally consumed — and cleared — by
+ * the next money-field change.
  */
 export function useBeforeInputSelection(
   formRef: RefObject<HTMLFormElement | null>,
-): () => { start: number; end: number } | undefined {
+): {
+  attachForm: (element: HTMLFormElement | null) => void;
+  consumeSelectionBefore: () => { start: number; end: number } | undefined;
+} {
   const captured = useRef<{ start: number; end: number } | null>(null);
+  const [formElement, setFormElement] = useState<HTMLFormElement | null>(null);
+
+  const attachForm = useCallback(
+    (element: HTMLFormElement | null) => {
+      formRef.current = element;
+      captured.current = null;
+      setFormElement(element);
+    },
+    [formRef],
+  );
 
   useEffect(() => {
-    const form = formRef.current;
-    if (!form) return;
+    if (!formElement) return;
     const handler = (event: Event) => {
       const input = event.target;
       if (!(input instanceof HTMLInputElement)) return;
@@ -32,13 +58,18 @@ export function useBeforeInputSelection(
           ? { start: input.selectionStart, end: input.selectionEnd }
           : null;
     };
-    form.addEventListener("beforeinput", handler);
-    return () => form.removeEventListener("beforeinput", handler);
-  }, [formRef]);
+    formElement.addEventListener("beforeinput", handler);
+    return () => {
+      formElement.removeEventListener("beforeinput", handler);
+      captured.current = null;
+    };
+  }, [formElement]);
 
-  return useCallback(() => {
+  const consumeSelectionBefore = useCallback(() => {
     const selection = captured.current;
     captured.current = null;
     return selection ?? undefined;
   }, []);
+
+  return { attachForm, consumeSelectionBefore };
 }

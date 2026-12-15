@@ -116,7 +116,7 @@ export function TransactionForm({
   const allowExit = useRef(false);
   const form = useRef<HTMLFormElement>(null);
   const amountField = useRef<HTMLInputElement>(null);
-  const consumeSelectionBefore = useBeforeInputSelection(form);
+  const { attachForm, consumeSelectionBefore } = useBeforeInputSelection(form);
   const scheduleCaretRestore = useCaretRestore(form, draft);
   // Reactive reference date for maxima and forecasts. The draft date itself
   // is user-owned state and is never overwritten when the day rolls over;
@@ -348,7 +348,12 @@ export function TransactionForm({
           transaksi.
         </p>
       ) : (
-        <form ref={form} className="cash-form" onSubmit={submit} noValidate>
+        <form
+          ref={attachForm}
+          className="cash-form"
+          onSubmit={submit}
+          noValidate
+        >
           <fieldset disabled={pending} className="cash-fields">
             <div className="account-field">
               <label htmlFor={`${fieldId}-kind`}>Jenis transaksi</label>

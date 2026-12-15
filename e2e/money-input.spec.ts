@@ -814,3 +814,236 @@ test("rapid Ctrl+A replacement keeps the intended amount across 40 cycles", asyn
     await expect(amount).toHaveValue("");
   }
 });
+
+// ---------------------------------------------------------------------------
+// Privacy lifecycle: toggling amount hiding unmounts and remounts the
+// transaction <form>. The native beforeinput listener must follow the new
+// element, otherwise deleting only the selected separator deletes a digit.
+
+async function togglePrivacy(page: Page) {
+  await page.getByRole("button", { name: /nominal/ }).click();
+}
+
+test("selected-separator deletion survives a privacy toggle in an open expense form", async ({
+  page,
+}) => {
+  await setupProfile(page);
+  const amount = await openExpenseForm(page);
+  await amount.fill("1250");
+  await expect(amount).toHaveValue("1.250");
+
+  await togglePrivacy(page);
+  await expect(page.getByLabel("Nominal", { exact: true })).toHaveCount(0);
+  await togglePrivacy(page);
+  await expect(amount).toHaveValue("1.250");
+
+  await selectRange(amount, 1, 2); // 1[.]250
+  await expect.poll(() => selectionOf(amount)).toEqual({ start: 1, end: 2 });
+  await page.keyboard.press("Delete");
+  await expect(amount).toHaveValue("1.250");
+  await expect.poll(() => selectionOf(amount)).toEqual({ start: 1, end: 1 });
+
+  await selectRange(amount, 1, 2);
+  await expect.poll(() => selectionOf(amount)).toEqual({ start: 1, end: 2 });
+  await page.keyboard.press("Backspace");
+  await expect(amount).toHaveValue("1.250");
+
+  // Draft fields survive the toggles and the stored amount is unchanged.
+  await expect(page.getByLabel("Judul", { exact: true })).toHaveValue(
+    "Belanja uji nominal",
+  );
+  await page.getByRole("button", { name: "Simpan transaksi" }).click();
+  await expect(
+    page.getByRole("region", { name: "Saldo aktual" }),
+  ).toContainText("Rp998.750");
+});
+
+test("selected-separator deletion works when the form first opens with privacy on", async ({
+  page,
+}) => {
+  await setupProfile(page);
+  await togglePrivacy(page);
+  await page.getByRole("link", { name: "Tambah catatan" }).click();
+  await expect(page.getByLabel("Nominal", { exact: true })).toHaveCount(0);
+  await togglePrivacy(page);
+
+  const amount = page.getByLabel("Nominal", { exact: true });
+  await expect(amount).toBeVisible();
+  await page.getByLabel("Judul", { exact: true }).fill("Belanja uji nominal");
+  await page
+    .getByLabel("Kategori", { exact: true })
+    .selectOption({ label: "Belanja" });
+  await amount.fill("1250");
+  await expect(amount).toHaveValue("1.250");
+  await selectRange(amount, 1, 2);
+  await expect.poll(() => selectionOf(amount)).toEqual({ start: 1, end: 2 });
+  await page.keyboard.press("Delete");
+  await expect(amount).toHaveValue("1.250");
+  await selectRange(amount, 1, 2);
+  await page.keyboard.press("Backspace");
+  await expect(amount).toHaveValue("1.250");
+  await page.getByRole("button", { name: "Simpan transaksi" }).click();
+  await expect(
+    page.getByRole("region", { name: "Saldo aktual" }),
+  ).toContainText("Rp998.750");
+});
+
+test("selected-separator deletion survives ten privacy toggle cycles", async ({
+  page,
+}) => {
+  await setupProfile(page);
+  const amount = await openExpenseForm(page);
+  await amount.fill("1250");
+  await expect(amount).toHaveValue("1.250");
+  for (let cycle = 0; cycle < 10; cycle++) {
+    await togglePrivacy(page);
+    await togglePrivacy(page);
+    await expect(amount).toHaveValue("1.250");
+    await selectRange(amount, 1, 2);
+    await expect
+      .poll(() => selectionOf(amount), { message: `toggle cycle ${cycle}` })
+      .toEqual({ start: 1, end: 2 });
+    await page.keyboard.press(cycle % 2 === 0 ? "Delete" : "Backspace");
+    await expect(amount).toHaveValue("1.250");
+  }
+  await page.getByRole("button", { name: "Simpan transaksi" }).click();
+  await expect(
+    page.getByRole("region", { name: "Saldo aktual" }),
+  ).toContainText("Rp998.750");
+});
+
+test("privacy toggled from another tab does not break separator selection deletion", async ({
+  page,
+  context,
+}) => {
+  await setupProfile(page);
+  const amount = await openExpenseForm(page);
+  await amount.fill("1250");
+  await expect(amount).toHaveValue("1.250");
+
+  const other = await context.newPage();
+  await other.goto("/");
+  await togglePrivacy(other);
+  await expect(page.getByLabel("Nominal", { exact: true })).toHaveCount(0);
+  await togglePrivacy(other);
+  await expect(amount).toHaveValue("1.250");
+
+  await selectRange(amount, 1, 2);
+  await expect.poll(() => selectionOf(amount)).toEqual({ start: 1, end: 2 });
+  await page.keyboard.press("Delete");
+  await expect(amount).toHaveValue("1.250");
+  await page.getByRole("button", { name: "Simpan transaksi" }).click();
+  await expect(
+    page.getByRole("region", { name: "Saldo aktual" }),
+  ).toContainText("Rp998.750");
+});
+
+test("privacy toggle keeps separator selection intact in income and transfer fee", async ({
+  page,
+}) => {
+  await setupProfile(page);
+  await page.getByRole("link", { name: "Pengaturan" }).click();
+  await page.getByRole("button", { name: "Tambah rekening" }).click();
+  await page.getByLabel("Nama rekening").fill("Tujuan sintetis");
+  await page.getByLabel("Saldo awal (Rp)", { exact: true }).fill("0");
+  await page.getByRole("button", { name: "Simpan rekening" }).click();
+  await expect(
+    page.getByRole("status").filter({ hasText: "Rekening ditambahkan." }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Beranda", exact: true }).click();
+
+  // Income nominal.
+  await page.getByRole("link", { name: "Tambah catatan" }).click();
+  await page.getByLabel("Jenis transaksi").selectOption("income");
+  await page.getByLabel("Judul", { exact: true }).fill("Gaji uji privasi");
+  await page
+    .getByLabel("Kategori", { exact: true })
+    .selectOption({ label: "Gaji" });
+  const incomeAmount = page.getByLabel("Nominal", { exact: true });
+  await incomeAmount.fill("1250");
+  await togglePrivacy(page);
+  await togglePrivacy(page);
+  await expect(incomeAmount).toHaveValue("1.250");
+  await selectRange(incomeAmount, 1, 2);
+  await page.keyboard.press("Delete");
+  await expect(incomeAmount).toHaveValue("1.250");
+  await page.getByRole("button", { name: "Simpan transaksi" }).click();
+  await expect(
+    page.getByRole("region", { name: "Saldo aktual" }),
+  ).toContainText("Rp1.001.250");
+
+  // Transfer fee.
+  await page.getByRole("link", { name: "Tambah catatan" }).click();
+  await page.getByLabel("Jenis transaksi").selectOption("transfer");
+  await page.getByLabel("Nominal", { exact: true }).fill("500000");
+  await page.getByLabel("Judul").fill("Transfer uji privasi");
+  await page
+    .getByLabel("Rekening tujuan")
+    .selectOption({ label: "Tujuan sintetis" });
+  const fee = page.getByLabel("Biaya transfer (opsional)", { exact: true });
+  await fee.fill("1250");
+  await togglePrivacy(page);
+  await togglePrivacy(page);
+  await expect(fee).toHaveValue("1.250");
+  await selectRange(fee, 1, 2);
+  await page.keyboard.press("Backspace");
+  await expect(fee).toHaveValue("1.250");
+  await page.getByRole("button", { name: "Simpan transaksi" }).click();
+  await expect(
+    page.getByRole("region", { name: "Saldo aktual" }),
+  ).toContainText("Rp1.000.000");
+});
+
+test("privacy toggle keeps separator selection intact in account forms", async ({
+  page,
+}) => {
+  // Onboarding (no profile yet): open with privacy already on.
+  await page.goto("/mulai");
+  await togglePrivacy(page);
+  await expect(page.getByLabel("Saldo awal (Rp)")).toHaveCount(0);
+  await togglePrivacy(page);
+  const opening = page.getByLabel("Saldo awal (Rp)", { exact: true });
+  await expect(opening).toBeVisible();
+  await opening.fill("1250");
+  await expect(opening).toHaveValue("1.250");
+  await selectRange(opening, 1, 2);
+  await page.keyboard.press("Delete");
+  await expect(opening).toHaveValue("1.250");
+  await page.getByRole("button", { name: "Mulai mencatat" }).click();
+  await expect(
+    page.getByRole("region", { name: "Saldo aktual" }),
+  ).toContainText("Rp1.250");
+
+  // Tambah rekening + koreksi saldo awal.
+  await page.getByRole("link", { name: "Pengaturan" }).click();
+  await page.getByRole("button", { name: "Tambah rekening" }).click();
+  await page.getByLabel("Nama rekening").fill("Dompet privasi");
+  const added = page.getByLabel("Saldo awal (Rp)", { exact: true });
+  await added.fill("1250");
+  await togglePrivacy(page);
+  await togglePrivacy(page);
+  await expect(added).toHaveValue("1.250");
+  await selectRange(added, 1, 2);
+  await page.keyboard.press("Backspace");
+  await expect(added).toHaveValue("1.250");
+  await page.getByRole("button", { name: "Simpan rekening" }).click();
+  await expect(
+    page.getByRole("status").filter({ hasText: "Rekening ditambahkan." }),
+  ).toBeVisible();
+
+  await page.getByRole("button", { name: "Koreksi saldo awal Tunai" }).click();
+  const correction = page.getByLabel("Saldo awal (Rp)", { exact: true });
+  await correction.fill("12500");
+  await togglePrivacy(page);
+  await togglePrivacy(page);
+  await expect(correction).toHaveValue("12.500");
+  await selectRange(correction, 2, 3);
+  await page.keyboard.press("Delete");
+  await expect(correction).toHaveValue("12.500");
+  await page.getByRole("button", { name: "Tinjau koreksi" }).click();
+  await page.getByRole("button", { name: "Simpan koreksi" }).click();
+  await page.getByRole("link", { name: "Beranda", exact: true }).click();
+  await expect(
+    page.getByRole("region", { name: "Saldo aktual" }),
+  ).toContainText("Rp13.750");
+});
