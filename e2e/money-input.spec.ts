@@ -535,3 +535,282 @@ test("deleting a selection across a separator removes only selected digits", asy
     page.getByRole("region", { name: "Saldo aktual" }),
   ).toContainText("Rp999.880");
 });
+
+// ---------------------------------------------------------------------------
+// Caret-restoration race: a pending animation frame from the last value
+// change must never overwrite a selection the user made afterwards.
+// Playwright Clock pauses requestAnimationFrame so the frame can only run
+// when the test explicitly advances time, after Ctrl+A.
+
+const CLOCK_TIME = new Date("2026-12-15T03:00:00.000Z");
+
+async function installClock(page: Page) {
+  await page.clock.install({ time: CLOCK_TIME });
+}
+
+async function pauseClock(page: Page) {
+  const now = await page.evaluate(() => new Date().toISOString());
+  await page.clock.pauseAt(new Date(new Date(now).getTime() + 1_000));
+}
+
+test("a pending caret frame cannot collapse Ctrl+A before typing the replacement", async ({
+  page,
+}) => {
+  await installClock(page);
+  await setupProfile(page);
+  const amount = await openExpenseForm(page);
+  await pauseClock(page);
+  await amount.pressSequentially("1250");
+  await expect(amount).toHaveValue("1.250");
+  await page.keyboard.press("Control+A");
+  await expect.poll(() => selectionOf(amount)).toEqual({ start: 0, end: 5 });
+  // Let every pending animation frame run: the selection must survive.
+  await page.clock.fastForward(20);
+  await expect.poll(() => selectionOf(amount)).toEqual({ start: 0, end: 5 });
+  await amount.pressSequentially("99");
+  await expect(amount).toHaveValue("99");
+  await page.clock.resume();
+  await page.getByRole("button", { name: "Simpan transaksi" }).click();
+  await expect(
+    page.getByRole("region", { name: "Saldo aktual" }),
+  ).toContainText("Rp999.901");
+});
+
+test("Ctrl+A replacement shapes survive the next animation frame", async ({
+  page,
+}) => {
+  await installClock(page);
+  await setupProfile(page);
+  const amount = await openExpenseForm(page);
+  await pauseClock(page);
+  const cases = [
+    { initial: "1250", typed: "99", expected: "99" },
+    { initial: "1250", typed: "0", expected: "0" },
+    { initial: "12500", typed: "12500", expected: "12.500" },
+    { initial: "1000000", typed: "5000", expected: "5.000" },
+    { initial: "1250", typed: "12.50", expected: "12.50" },
+    { initial: "12500", typed: "12.50", expected: "12.50" },
+  ] as const;
+  for (const { initial, typed, expected } of cases) {
+    await amount.fill(initial);
+    const length = (await amount.inputValue()).length;
+    await page.keyboard.press("Control+A");
+    await page.clock.fastForward(20);
+    await expect
+      .poll(() => selectionOf(amount), { message: `${initial} -> ${typed}` })
+      .toEqual({ start: 0, end: length });
+    await amount.pressSequentially(typed);
+    await expect(amount).toHaveValue(expected);
+    await page.keyboard.press("Control+A");
+    await page.keyboard.press("Backspace");
+    await expect(amount).toHaveValue("");
+  }
+  // Ctrl+A + Delete empties the field instead of appending.
+  await amount.fill("1250");
+  await page.keyboard.press("Control+A");
+  await page.clock.fastForward(20);
+  await page.keyboard.press("Delete");
+  await expect(amount).toHaveValue("");
+});
+
+test("keyboard and mouse selection changes survive pending caret frames", async ({
+  page,
+}) => {
+  await installClock(page);
+  await setupProfile(page);
+  const amount = await openExpenseForm(page);
+  await pauseClock(page);
+  await amount.pressSequentially("1250");
+  await expect(amount).toHaveValue("1.250");
+
+  await page.keyboard.press("Home");
+  await page.clock.fastForward(20);
+  await expect.poll(() => caretOf(amount)).toBe(0);
+  await page.keyboard.press("End");
+  await page.clock.fastForward(20);
+  await expect.poll(() => caretOf(amount)).toBe(5);
+  await page.keyboard.press("ArrowLeft");
+  await expect.poll(() => caretOf(amount)).toBe(4);
+  await page.clock.fastForward(20);
+  await expect.poll(() => caretOf(amount)).toBe(4);
+  await page.keyboard.press("Shift+ArrowLeft");
+  await expect.poll(() => selectionOf(amount)).toEqual({ start: 3, end: 4 });
+  await page.clock.fastForward(20);
+  await expect.poll(() => selectionOf(amount)).toEqual({ start: 3, end: 4 });
+  await amount.pressSequentially("9");
+  await expect(amount).toHaveValue("1.290");
+
+  // Mouse click places a collapsed caret; a later frame must not move it.
+  const box = await amount.boundingBox();
+  if (!box) throw new Error("Nominal input needs a bounding box");
+  await page.mouse.click(box.x + 6, box.y + box.height / 2);
+  const afterClick = await selectionOf(amount);
+  expect(afterClick.start).toBe(afterClick.end);
+  await page.clock.fastForward(20);
+  await expect.poll(() => selectionOf(amount)).toEqual(afterClick);
+});
+
+test("caret frames never override later selection in income and transfer fee forms", async ({
+  page,
+}) => {
+  await installClock(page);
+  await setupProfile(page);
+  await page.getByRole("link", { name: "Pengaturan" }).click();
+  await page.getByRole("button", { name: "Tambah rekening" }).click();
+  await page.getByLabel("Nama rekening").fill("Tujuan sintetis");
+  await page.getByLabel("Saldo awal (Rp)", { exact: true }).fill("0");
+  await page.getByRole("button", { name: "Simpan rekening" }).click();
+  await expect(
+    page.getByRole("status").filter({ hasText: "Rekening ditambahkan." }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Beranda", exact: true }).click();
+
+  // Income nominal.
+  await page.getByRole("link", { name: "Tambah catatan" }).click();
+  await page.getByLabel("Jenis transaksi").selectOption("income");
+  await page.getByLabel("Judul", { exact: true }).fill("Gaji uji caret");
+  await page
+    .getByLabel("Kategori", { exact: true })
+    .selectOption({ label: "Gaji" });
+  const incomeAmount = page.getByLabel("Nominal", { exact: true });
+  await pauseClock(page);
+  await incomeAmount.pressSequentially("1250");
+  await page.keyboard.press("Control+A");
+  await page.clock.fastForward(20);
+  await incomeAmount.pressSequentially("99");
+  await expect(incomeAmount).toHaveValue("99");
+  await page.clock.resume();
+  await page.getByRole("button", { name: "Simpan transaksi" }).click();
+  await expect(
+    page.getByRole("region", { name: "Saldo aktual" }),
+  ).toContainText("Rp1.000.099");
+
+  // Transfer fee.
+  await page.getByRole("link", { name: "Tambah catatan" }).click();
+  await page.getByLabel("Jenis transaksi").selectOption("transfer");
+  await page.getByLabel("Nominal", { exact: true }).fill("500000");
+  await page.getByLabel("Judul").fill("Transfer uji caret");
+  await page
+    .getByLabel("Rekening tujuan")
+    .selectOption({ label: "Tujuan sintetis" });
+  const fee = page.getByLabel("Biaya transfer (opsional)", { exact: true });
+  await pauseClock(page);
+  await fee.pressSequentially("1250");
+  await expect(fee).toHaveValue("1.250");
+  await page.keyboard.press("Control+A");
+  await page.clock.fastForward(20);
+  await expect.poll(() => selectionOf(fee)).toEqual({ start: 0, end: 5 });
+  await fee.pressSequentially("99");
+  await expect(fee).toHaveValue("99");
+  await page.clock.resume();
+  await page.getByRole("button", { name: "Simpan transaksi" }).click();
+  await expect(
+    page.getByRole("region", { name: "Saldo aktual" }),
+  ).toContainText("Rp1.000.000");
+});
+
+test("caret frames never override later selection in account and edit forms", async ({
+  page,
+}) => {
+  await installClock(page);
+  await setupProfile(page);
+
+  // Tambah rekening (AccountForm): replace the initial 0 via Ctrl+A spans
+  // of typing separated by frames. The clock pauses only after the first
+  // amount is typed, so the editor's own mount-focus frame has already run.
+  await page.getByRole("link", { name: "Pengaturan" }).click();
+  await page.getByRole("button", { name: "Tambah rekening" }).click();
+  await page.getByLabel("Nama rekening").fill("Dompet caret");
+  const opening = page.getByLabel("Saldo awal (Rp)", { exact: true });
+  await opening.click();
+  await page.keyboard.press("Control+A");
+  await opening.pressSequentially("1250");
+  await expect(opening).toHaveValue("1.250");
+  await pauseClock(page);
+  await page.keyboard.press("Control+A");
+  await page.clock.fastForward(20);
+  await expect.poll(() => selectionOf(opening)).toEqual({ start: 0, end: 5 });
+  await page.keyboard.type("-99");
+  await expect(opening).toHaveValue("-99");
+  await page.clock.resume();
+  await page.getByRole("button", { name: "Simpan rekening" }).click();
+  await expect(page.getByText("-Rp99", { exact: true })).toBeVisible();
+
+  // Koreksi saldo awal: seeded account opening is 1.000.000.
+  await page.getByRole("button", { name: "Koreksi saldo awal Tunai" }).click();
+  const correction = page.getByLabel("Saldo awal (Rp)", { exact: true });
+  await correction.click();
+  await page.keyboard.press("Control+A");
+  await correction.pressSequentially("1250");
+  await expect(correction).toHaveValue("1.250");
+  await pauseClock(page);
+  await page.keyboard.press("Control+A");
+  await page.clock.fastForward(20);
+  await page.keyboard.type("99");
+  await expect(correction).toHaveValue("99");
+  await page.clock.resume();
+  await page.getByRole("button", { name: "Tinjau koreksi" }).click();
+  await page.getByRole("button", { name: "Simpan koreksi" }).click();
+  await expect(
+    page.getByRole("status").filter({
+      hasText: "Koreksi saldo awal tersimpan.",
+    }),
+  ).toBeVisible();
+
+  // Edit transaksi: create then edit an expense of Rp99 down/up by Ctrl+A.
+  await page.getByRole("link", { name: "Beranda", exact: true }).click();
+  const amount = await openExpenseForm(page);
+  await amount.fill("1250");
+  await page.getByRole("button", { name: "Simpan transaksi" }).click();
+  await expect(
+    page.getByRole("status").filter({ hasText: "Transaksi tersimpan." }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: /Belanja uji nominal/ }).click();
+  await page.getByRole("link", { name: "Ubah transaksi" }).click();
+  const editAmount = page.getByLabel("Nominal", { exact: true });
+  await expect(editAmount).toHaveValue("1.250");
+  await pauseClock(page);
+  await page.keyboard.press("Control+A");
+  await page.clock.fastForward(20);
+  await expect
+    .poll(() => selectionOf(editAmount))
+    .toEqual({
+      start: 0,
+      end: 5,
+    });
+  await editAmount.pressSequentially("99");
+  await expect(editAmount).toHaveValue("99");
+  await page.clock.resume();
+  await page.getByRole("button", { name: "Tinjau perubahan" }).click();
+  const confirmation = page.getByRole("dialog", {
+    name: "Konfirmasi perubahan transaksi",
+  });
+  await confirmation.getByRole("button", { name: "Simpan perubahan" }).click();
+  await expect(
+    page.getByRole("region", { name: "Rincian transaksi" }),
+  ).toContainText("-Rp99");
+});
+
+test("rapid Ctrl+A replacement keeps the intended amount across 40 cycles", async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  await installClock(page);
+  await setupProfile(page);
+  const amount = await openExpenseForm(page);
+  await pauseClock(page);
+  for (let cycle = 0; cycle < 40; cycle++) {
+    await amount.pressSequentially("1250");
+    await expect(amount).toHaveValue("1.250");
+    await page.keyboard.press("Control+A");
+    await page.clock.fastForward(20);
+    await expect
+      .poll(() => selectionOf(amount), { message: `cycle ${cycle}` })
+      .toEqual({ start: 0, end: 5 });
+    await amount.pressSequentially("99");
+    await expect(amount).toHaveValue("99");
+    await page.keyboard.press("Control+A");
+    await page.keyboard.press("Backspace");
+    await expect(amount).toHaveValue("");
+  }
+});

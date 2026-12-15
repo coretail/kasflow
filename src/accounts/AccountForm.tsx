@@ -2,6 +2,7 @@ import { useId, useRef, useState, type FormEvent } from "react";
 import { asStorageError } from "../data/storage-error";
 import { formatRupiahInput, parseRupiah } from "../domain/money";
 import { useBeforeInputSelection } from "../useBeforeInputSelection";
+import { useCaretRestore } from "../useCaretRestore";
 import Nominal from "../Nominal";
 import { usePreferences } from "../preferences/preferences";
 import { AccountInputError, type AccountDraft } from "./accounts";
@@ -62,7 +63,7 @@ export default function AccountForm({
   const formRef = useRef<HTMLFormElement>(null);
   const confirmRef = useRef<HTMLHeadingElement>(null);
   const consumeSelectionBefore = useBeforeInputSelection(formRef);
-  const caretFrame = useRef(0);
+  const scheduleCaretRestore = useCaretRestore(formRef, draft);
 
   function change(field: keyof AccountDraft, value: string) {
     currentOperation.current = null;
@@ -126,15 +127,8 @@ export default function AccountForm({
           signed: true,
           selectionBefore: consumeSelectionBefore(),
         });
+        scheduleCaretRestore("openingBalance", next.text, next.caret);
         change(field, next.text);
-        const frame = ++caretFrame.current;
-        requestAnimationFrame(() => {
-          if (
-            frame === caretFrame.current &&
-            document.activeElement === control
-          )
-            control.setSelectionRange(next.caret, next.caret);
-        });
       },
       "aria-invalid": error?.field === field || undefined,
       "aria-describedby":

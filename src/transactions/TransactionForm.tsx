@@ -13,6 +13,7 @@ import { asStorageError } from "../data/storage-error";
 import { todayInJakarta } from "../domain/calendar";
 import { formatRupiahInput } from "../domain/money";
 import { useBeforeInputSelection } from "../useBeforeInputSelection";
+import { useCaretRestore } from "../useCaretRestore";
 import { useJakartaToday } from "../useJakartaToday";
 import Nominal from "../Nominal";
 import { usePreferences } from "../preferences/preferences";
@@ -116,9 +117,7 @@ export function TransactionForm({
   const form = useRef<HTMLFormElement>(null);
   const amountField = useRef<HTMLInputElement>(null);
   const consumeSelectionBefore = useBeforeInputSelection(form);
-  // Only the newest caret-restoration frame may move the caret; a frame
-  // scheduled by an earlier keystroke must not yank it back mid-typing.
-  const caretFrame = useRef(0);
+  const scheduleCaretRestore = useCaretRestore(form, draft);
   // Reactive reference date for maxima and forecasts. The draft date itself
   // is user-owned state and is never overwritten when the day rolls over;
   // save() below still validates against the actual date at commit time.
@@ -166,12 +165,8 @@ export function TransactionForm({
       data: native instanceof InputEvent ? native.data : null,
       selectionBefore: consumeSelectionBefore(),
     });
+    scheduleCaretRestore(field, next.text, next.caret);
     change(field, next.text);
-    const frame = ++caretFrame.current;
-    requestAnimationFrame(() => {
-      if (frame === caretFrame.current && document.activeElement === control)
-        control.setSelectionRange(next.caret, next.caret);
-    });
   }
 
   function getImpact() {
