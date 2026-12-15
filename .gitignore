@@ -1,0 +1,23 @@
+# Dependencies and build output
+node_modules/
+dist/
+coverage/
+playwright-report/
+test-results/
+
+# Local credentials and financial exports
+.env
+.env.*
+!.env.example
+*.json.bak
+*.backup
+*.csv
+*backup*.json
+*export*.json
+
+# Local editor and operating system files
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
