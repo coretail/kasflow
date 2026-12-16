@@ -91,6 +91,7 @@ export async function readProfile(
     liabilities,
     installments,
     payments,
+    goldOpenings,
   ] = await Promise.all([
     read.list("settings"),
     read.list("accounts"),
@@ -99,6 +100,7 @@ export async function readProfile(
     read.list("liabilities"),
     read.list("installments"),
     read.list("payments"),
+    read.list("goldOpenings"),
   ]);
   return {
     settings: settings[0],
@@ -108,6 +110,7 @@ export async function readProfile(
     liabilities,
     installments,
     payments,
+    goldOpenings,
     balances: actualBalances(accounts, transactions, today),
   };
 }

@@ -28,6 +28,7 @@ export default function ProfileProvider({ children }: { children: ReactNode }) {
           "liabilities",
           "installments",
           "payments",
+          "goldOpenings",
         ],
         (read) => readProfile(read, today),
         (profile) => setState({ status: "ready", profile }),

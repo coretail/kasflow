@@ -55,7 +55,10 @@ export interface LocalRepository {
   commitWith(
     operationId: string,
     stores: readonly StoreName[],
-    plan: (read: RepositoryReader) => Promise<readonly Change[]>,
+    plan: (
+      read: RepositoryReader,
+      context: { now: string },
+    ) => Promise<readonly Change[]>,
   ): Promise<"committed" | "already-committed">;
   observeSnapshot<T>(
     stores: readonly StoreName[],
@@ -169,15 +172,14 @@ export function createLocalRepository(
             // Reserve one operation ID per user action. All retries of that action reuse it.
             if (await operations.get(id)) return "already-committed";
             // The planner may await repository reads in this transaction before returning writes.
-            const changes = await plan(reader);
+            const now = new Date().toISOString();
+            const changes = await plan(reader, { now });
             if (
               !changes.length ||
               changes.some((change) => !stores.includes(change.store))
             ) {
               throw new StorageError("invalid");
             }
-            const now = new Date().toISOString();
-
             for (const change of changes) {
               const table = db.table(change.store);
               if (change.kind === "create") {

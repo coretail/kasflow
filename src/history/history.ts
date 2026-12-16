@@ -22,6 +22,8 @@ export const historyKinds = {
   debt: "Utang",
   paylater: "PayLater",
   repayment: "Pembayaran tagihan",
+  gold_buy: "Beli emas",
+  gold_sell: "Jual emas",
 } as const;
 
 export type HistoryKind = keyof typeof historyKinds;
@@ -83,7 +85,9 @@ export function historyEntries(
       kind,
       party: liability?.party ?? null,
       amount:
-        row.kind === "expense" || row.kind === "repayment"
+        row.kind === "expense" ||
+        row.kind === "repayment" ||
+        row.kind === "gold_buy"
           ? -row.amount
           : row.amount,
       cash: true,

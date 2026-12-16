@@ -80,3 +80,51 @@ describe("stored opening dates", () => {
     },
   );
 });
+
+it("validates canonical gold rows and their exact transaction amount", () => {
+  const gold = { brand: "ANTAM", weightUnits: 1, pricePerGram: 2_005_000 };
+  const row = {
+    ...expense,
+    kind: "gold_buy",
+    categoryId: null,
+    gold,
+    amount: 201,
+  };
+  expect(entitySchemas.transactions.safeParse(row).success).toBe(true);
+  expect(
+    entitySchemas.transactions.safeParse({ ...row, kind: "gold_sell" }).success,
+  ).toBe(true);
+  for (const changes of [
+    { amount: 200 },
+    { fee: 1 },
+    { categoryId: expense.categoryId },
+    { destinationId: expense.accountId },
+    { liabilityId: expense.accountId },
+    { gold: { ...gold, brand: "antam" } },
+    { gold: { ...gold, weightUnits: 0 } },
+    { gold: { ...gold, pricePerGram: 1 } },
+    { gold: null },
+    { kind: "expense", categoryId: expense.categoryId },
+  ])
+    expect(
+      entitySchemas.transactions.safeParse({ ...row, ...changes }).success,
+    ).toBe(false);
+  const opening = {
+    ...meta,
+    brand: "Galeri 24",
+    weightUnits: 1,
+    openingCost: null,
+  };
+  expect(entitySchemas.goldOpenings.safeParse(opening).success).toBe(true);
+  for (const changes of [
+    { brand: "galeri24" },
+    { brand: "" },
+    { weightUnits: 0 },
+    { openingCost: 0 },
+    { openingCost: Number.MAX_SAFE_INTEGER + 1 },
+  ]) {
+    expect(
+      entitySchemas.goldOpenings.safeParse({ ...opening, ...changes }).success,
+    ).toBe(false);
+  }
+});
