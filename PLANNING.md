@@ -1,6 +1,6 @@
 # KasFlow — Rencana implementasi per fase dan PR
 
-Status per 15 Desember 2026. PR Fase 0 ([#1](https://github.com/coretail/kasflow/pull/1) dan [#2](https://github.com/coretail/kasflow/pull/2)) serta Fase 1 ([#3](https://github.com/coretail/kasflow/pull/3), [#4](https://github.com/coretail/kasflow/pull/4) dan [#5](https://github.com/coretail/kasflow/pull/5)) sudah masuk `main`. Nomor PR dalam tabel adalah ID rencana, nomor aktual mengikuti GitHub.
+Status per 16 Desember 2026. Fase 0 ([#1](https://github.com/coretail/kasflow/pull/1) dan [#2](https://github.com/coretail/kasflow/pull/2)), Fase 1 ([#3](https://github.com/coretail/kasflow/pull/3), [#4](https://github.com/coretail/kasflow/pull/4), [#5](https://github.com/coretail/kasflow/pull/5), dan perbaikan review [#6](https://github.com/coretail/kasflow/pull/6)), Fase 2 ([#7](https://github.com/coretail/kasflow/pull/7), [#8](https://github.com/coretail/kasflow/pull/8), [#9](https://github.com/coretail/kasflow/pull/9), [#10](https://github.com/coretail/kasflow/pull/10), dan perbaikan review [#11](https://github.com/coretail/kasflow/pull/11)), serta Fase 3A ([#12](https://github.com/coretail/kasflow/pull/12), [#13](https://github.com/coretail/kasflow/pull/13), dan [#14](https://github.com/coretail/kasflow/pull/14)) sudah masuk `main`, beserta PR perbaikan review [#15](https://github.com/coretail/kasflow/pull/15), [#16](https://github.com/coretail/kasflow/pull/16), dan [#17](https://github.com/coretail/kasflow/pull/17). PR P3 yang memuat penguatan tes rekonsiliasi dan pembaruan dokumen ini belum ter-merge pada saat catatan ini ditulis. Nomor PR dalam tabel adalah ID rencana, nomor aktual mengikuti GitHub.
 
 Acuan perilaku ada di [spec.md](spec.md) dan acuan tampilan di [DESIGN.md](DESIGN.md). Usulan awal menggunakan GitHub private dengan nama kasflow, npm, GitHub Actions dan hosting statis HTTPS dengan layanan terjadwal untuk harga publik. Nama pemilik, visibilitas, URL produksi dan provider ditetapkan saat eksekusi. Rilis MVP selesai pada Fase 7 dengan 25 PR. Tiga PR berikutnya opsional.
 
@@ -68,6 +68,8 @@ Review Fase 1 memverifikasi pembacaan melalui repository, rollback pada simulasi
 
 **Gerbang fase.** Dari profil kosong, pengguna dapat mencatat, mencari, mengoreksi dan merekonsiliasi saldo dua rekening setelah browser dibuka ulang.
 
+PR-06 s.d. PR-09 ter-merge sebagai [#7](https://github.com/coretail/kasflow/pull/7), [#8](https://github.com/coretail/kasflow/pull/8), [#9](https://github.com/coretail/kasflow/pull/9), dan [#10](https://github.com/coretail/kasflow/pull/10); perbaikan hasil review ter-merge sebagai [#11](https://github.com/coretail/kasflow/pull/11). Bukti otomatis mencakup onboarding dan saldo setelah reload, AC01 dan AC02 termasuk klik ganda, AC03 untuk transfer dan biaya, serta AC13 untuk kategori arsip yang tetap dapat dicari di riwayat. Fase 2 selesai per aturan 4: seluruh PR fase sudah masuk `main` dan bukti uji tersedia. Verifikasi perangkat nyata tetap dijadwalkan di Fase 6.
+
 ## Fase 3A — Utang dan PayLater
 
 | PR dan branch | Implementasi | Bukti sebelum merge |
@@ -77,6 +79,32 @@ Review Fase 1 memverifikasi pembacaan melalui repository, rollback pada simulasi
 | PR-12 · feat/due-dates | F05–F06. Tab Aktif dan Lunas, urutan prioritas, status, progres, peringatan dan hitung ulang saat tab aktif | AC08 dengan jam terkontrol, pergantian hari Jakarta, tanpa tempo dan tidak ada peringatan setelah lunas |
 
 **Gerbang fase.** Jalankan contoh rekonsiliasi spec melalui UI. Cocokkan saldo, jadwal, progres, sisa dan jumlah mutasi setelah koreksi.
+
+PR-10, PR-11, dan PR-12 ter-merge sebagai [#12](https://github.com/coretail/kasflow/pull/12), [#13](https://github.com/coretail/kasflow/pull/13), dan [#14](https://github.com/coretail/kasflow/pull/14).
+
+**Review P1.** [#15](https://github.com/coretail/kasflow/pull/15) menolak edit tagihan kedaluwarsa dari tab lain agar nominal terbaru tidak tertimpa draft lama. [#16](https://github.com/coretail/kasflow/pull/16) menolak edit pembayaran kedaluwarsa dan mengunci pelunasan pada seluruh sisa terbaru secara atomik, termasuk penolakan pelunasan sebagian dan konfirmasi pelunasan lama, dengan pemulihan ke sisa terbaru.
+
+**Review P2.** [#17](https://github.com/coretail/kasflow/pull/17) mencegah autofocus tertunda mengambil alih input pengguna, menangani total utang tanpa tempo yang melewati batas aman tanpa pembulatan atau crash Beranda, memulihkan tab daftar yang benar untuk setiap alur navigasi (termasuk konsumsi satu kali permintaan tab agar browser Back tidak menerapkan ulang permintaan lama), dan membuat skenario tanggal deterministik terhadap tanggal komputer.
+
+**Review P3.** Penguatan coverage rekonsiliasi setelah koreksi pembayaran, penghapusan, pelunasan, pembatalan pelunasan, dan reload. PR P3 yang memuat catatan ini belum ter-merge saat ditulis dan tidak dicatat sebagai merged di sini.
+
+Hasil rekonsiliasi terverifikasi (fixture: saldo awal Rp2.000.000, gaji Rp5.000.000, belanja Rp500.000, PayLater Rp1.200.000 tenor 3; saldo setelah kewajiban selalu Rp5.300.000):
+
+| Aksi                         | Saldo     | Sisa      | Mutasi | Payments |
+| ---------------------------- | --------- | --------- | ------ | -------- |
+| Bayar 400.000                | 6.100.000 | 800.000   | 3      | 1        |
+| Edit jadi 350.000            | 6.150.000 | 850.000   | 3      | 1        |
+| Hapus pembayaran             | 6.500.000 | 1.200.000 | 2      | 0        |
+| Bayar 500.000                | 6.000.000 | 700.000   | 3      | 1        |
+| Lunasi 700.000               | 5.300.000 | 0         | 4      | 2        |
+| Batalkan pelunasan (hapus)   | 6.000.000 | 700.000   | 3      | 1        |
+| Reload (database dibuka ulang) | 6.000.000 | 700.000   | 3      | 1        |
+
+Pada setiap tahap terverifikasi pula: setiap payment terhubung tepat satu repayment yang valid tanpa transaksi ganda atau orphan payment; ID dan jadwal ketiga cicilan tetap konsisten; progres dan alokasi cicilan sesuai; arus kas periode dan jumlah peristiwa Riwayat sesuai; serta data identik setelah database dibuka ulang.
+
+**Penilaian gerbang Fase 3A.** Terpenuhi: contoh rekonsiliasi spec dijalankan melalui UI dan dicocokkan pada lapisan data setelah setiap koreksi, dengan AC04, AC05, AC06, AC08 (Terjadwal, Segera, Hari ini, Lewat tempo, dan hilangnya peringatan setelah lunas), AC09 pada lapisan domain, serta AC10 untuk dua tab. Seluruh regresi P1 dan P2 di atas juga terverifikasi otomatis. Fase 3A selesai per aturan 4 karena PR-10 s.d. PR-12 sudah masuk `main` dan bukti uji fase tersedia.
+
+**Tertunda dan terblokir.** Pengujian manual perangkat nyata (Chrome Android, TalkBack, Edge, dan Safari) masih tertunda dan dijadwalkan di Fase 6; emulasi viewport tidak menggantikannya. Tidak ada pemeriksaan gerbang Fase 3A yang terblokir.
 
 ## Fase 3B — Tabungan emas
 
