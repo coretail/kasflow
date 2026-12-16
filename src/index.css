@@ -658,3 +658,62 @@ button.control {
     gap: 24px;
   }
 }
+
+.bill-tabs {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.bill-tab {
+  min-height: 40px;
+  padding: 6px 14px;
+  border: 1px solid var(--control-border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.bill-tab[data-active] {
+  background: var(--selected);
+  border-color: var(--action);
+}
+
+.bill-tab:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.urgency-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 0.8em;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.urgency-overdue {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
+.urgency-today {
+  color: var(--due-today);
+  border-color: var(--due-today);
+}
+
+.urgency-soon {
+  color: var(--due-soon);
+  border-color: var(--due-soon);
+}
+
+.urgency-settled {
+  color: var(--action);
+  border-color: var(--action);
+}

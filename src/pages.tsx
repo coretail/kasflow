@@ -8,7 +8,12 @@ import { useJakartaToday } from "./useJakartaToday";
 import { periodCashFlow } from "./domain/cash-flow";
 import PageTitle from "./PageTitle";
 import { usePreferences, type Theme } from "./preferences/preferences";
-import { activeObligations } from "./liabilities/liabilities";
+import {
+  activeObligations,
+  summarizeLiability,
+} from "./liabilities/liabilities";
+import { summarizeNextBill, urgencyLabels } from "./liabilities/due-dates";
+import { historyDate } from "./history/history";
 import { CashRows } from "./transactions/TransactionPages";
 
 export function HomePage() {
@@ -31,6 +36,24 @@ export function HomePage() {
     }
   }
   let net: number | null = null;
+  let nextBill: ReturnType<typeof summarizeNextBill> | null = null;
+  if (profile?.settings) {
+    try {
+      nextBill = summarizeNextBill(
+        profile.liabilities.map((liability) =>
+          summarizeLiability(
+            liability,
+            profile.installments,
+            profile.payments,
+            profile.transactions,
+          ),
+        ),
+        today,
+      );
+    } catch (error) {
+      if (!(error instanceof RangeError)) throw error;
+    }
+  }
   if (profile?.settings) {
     try {
       net = periodCashFlow(
@@ -70,17 +93,46 @@ export function HomePage() {
           <h2 id="tagihan-title">
             <CalendarClock size={20} aria-hidden="true" /> Tagihan berikutnya
           </h2>
-          {obligations !== null && obligations > 0 ? (
+          {nextBill?.kind === "dated" ? (
             <>
               <p>
-                Kewajiban aktif <Nominal value={obligations} />
+                <span
+                  className={`urgency-badge urgency-${nextBill.bill.urgency}`}
+                >
+                  {urgencyLabels[nextBill.bill.urgency]}
+                </span>{" "}
+                {nextBill.bill.summary.liability.party}
+                {nextBill.bill.dueDate && (
+                  <>
+                    {" · "}
+                    <time dateTime={nextBill.bill.dueDate}>
+                      {historyDate(nextBill.bill.dueDate)}
+                    </time>
+                  </>
+                )}
+              </p>
+              <p>
+                Sisa cicilan terkait{" "}
+                <Nominal value={nextBill.bill.installmentRemaining} />
+              </p>
+              <Link
+                className="text-link"
+                to={`/tagihan/${nextBill.bill.summary.liability.id}`}
+              >
+                Lihat detail <ArrowRight size={16} aria-hidden="true" />
+              </Link>
+            </>
+          ) : nextBill?.kind === "noDue" ? (
+            <>
+              <p>
+                Utang tanpa tempo <Nominal value={nextBill.total} />
               </p>
               <Link className="text-link" to="/tagihan">
                 Lihat semua tagihan <ArrowRight size={16} aria-hidden="true" />
               </Link>
             </>
           ) : (
-            <p>Belum ada tagihan aktif.</p>
+            <p>Tidak ada tagihan aktif.</p>
           )}
         </section>
         <section className="panel quick-panel" aria-labelledby="emas-title">
