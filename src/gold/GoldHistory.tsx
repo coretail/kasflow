@@ -29,10 +29,19 @@ export default function GoldHistory({
       ...transactions.map((row) => row.gold.brand),
     ]),
   ].sort((a, b) => a.localeCompare(b, "id-ID"));
+  const [previousBrands, setPreviousBrands] = useState(brands);
+  if (
+    previousBrands.length !== brands.length ||
+    previousBrands.some((item, index) => item !== brands[index])
+  ) {
+    setPreviousBrands(brands);
+    if (brand && !brands.includes(brand)) setBrand("");
+  }
+  const activeBrand = brand && brands.includes(brand) ? brand : "";
   const rows = transactions
     .filter(
       (row) =>
-        (!brand || row.gold.brand === brand) &&
+        (!activeBrand || row.gold.brand === activeBrand) &&
         (!action || action === row.kind),
     )
     .toSorted(
@@ -43,7 +52,8 @@ export default function GoldHistory({
     );
   const openings = profile.goldOpenings.filter(
     (row) =>
-      (!brand || row.brand === brand) && (!action || action === "opening"),
+      (!activeBrand || row.brand === activeBrand) &&
+      (!action || action === "opening"),
   );
 
   useEffect(() => {
@@ -73,7 +83,7 @@ export default function GoldHistory({
             ref={filter}
             id="gold-filter-brand"
             className="control"
-            value={brand}
+            value={activeBrand}
             onChange={(e) => setBrand(e.target.value)}
           >
             <option value="">Semua merek</option>
