@@ -175,10 +175,29 @@ test("rejects invalid weight and cost without losing the draft", async ({
   await page.getByRole("button", { name: "Simpan saldo awal" }).click();
   await expect(page.getByRole("alert")).toContainText("empat desimal");
   await expect(page.getByLabel("Berat (gram)")).toHaveValue("0,00001");
+  await expect(page.getByLabel("Berat (gram)")).toBeFocused();
   await page.getByLabel("Berat (gram)").fill("1");
   await page.getByLabel("Total modal awal (opsional)").fill("0");
   await page.getByRole("button", { name: "Simpan saldo awal" }).click();
   await expect(page.getByRole("alert")).toContainText("Rupiah positif");
+  await expect(page.getByLabel("Berat (gram)")).toHaveValue("1");
+  await expect(page.getByLabel("Total modal awal (opsional)")).toBeFocused();
+  expect((await readStores(page)).openings).toHaveLength(0);
+});
+
+test("restores focus to an invalid custom brand and keeps the draft", async ({
+  page,
+}) => {
+  await setup(page);
+  await page.getByRole("button", { name: "Catat saldo awal" }).click();
+  await page.getByLabel("Merek", { exact: true }).selectOption("Lainnya");
+  const custom = page.getByLabel("Nama merek");
+  await custom.fill("  ");
+  await page.getByLabel("Berat (gram)").fill("1");
+  await page.getByRole("button", { name: "Simpan saldo awal" }).click();
+  await expect(page.getByRole("alert")).toContainText("Isi nama merek.");
+  await expect(custom).toBeFocused();
+  await expect(custom).toHaveValue("  ");
   await expect(page.getByLabel("Berat (gram)")).toHaveValue("1");
   expect((await readStores(page)).openings).toHaveLength(0);
 });

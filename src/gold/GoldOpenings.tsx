@@ -1,4 +1,10 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import {
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import { useBeforeUnload, useBlocker } from "react-router";
 import type { Profile } from "../accounts/accounts";
 import { useProfile } from "../accounts/profile-context";
@@ -12,6 +18,7 @@ import { usePreferences } from "../preferences/preferences";
 import ConfirmDialog from "../transactions/ConfirmDialog";
 import { useBeforeInputSelection } from "../useBeforeInputSelection";
 import { useCaretRestore } from "../useCaretRestore";
+import { useCommitFocus } from "../useCommitFocus";
 import {
   commitGoldCorrection,
   previewGoldCorrection,
@@ -139,6 +146,8 @@ function OpeningEditor({
   const { attachForm, consumeSelectionBefore } =
     useBeforeInputSelection(formRef);
   const restoreCaret = useCaretRestore(formRef, draft);
+  const requestFocus = useCommitFocus();
+  const focusField = useRef<string | null>(null);
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial);
   const blocker = useBlocker(
     () => !allowExit.current && (dirty || saving.current),
@@ -146,7 +155,7 @@ function OpeningEditor({
   useBeforeUnload((event) => {
     if (!allowExit.current && (dirty || saving.current)) event.preventDefault();
   });
-  useEffect(() => {
+  useLayoutEffect(() => {
     heading.current?.focus();
   }, []);
 
@@ -170,15 +179,17 @@ function OpeningEditor({
     const err = asStorageError(failure);
     const field = failure instanceof GoldInputError ? failure.field : undefined;
     setError({ message: err.message, field, code: err.code });
-    if (field)
-      requestAnimationFrame(() => {
-        const name =
-          field === "brand" && draft.brand === "Lainnya"
-            ? "customBrand"
-            : field;
-        const target = formRef.current?.elements.namedItem(name);
-        if (target instanceof HTMLElement) target.focus();
-      });
+    if (field) {
+      focusField.current =
+        field === "brand" && draft.brand === "Lainnya" ? "customBrand" : field;
+    }
+  }
+
+  function restoreFocus() {
+    const field = focusField.current;
+    if (!field) return;
+    focusField.current = null;
+    requestFocus({ kind: "field", form: formRef, name: field });
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -261,6 +272,7 @@ function OpeningEditor({
     } finally {
       saving.current = false;
       setPending(false);
+      restoreFocus();
     }
   }
 
@@ -473,6 +485,7 @@ function OpeningEditor({
               .finally(() => {
                 saving.current = false;
                 setPending(false);
+                restoreFocus();
               });
           }}
         >
