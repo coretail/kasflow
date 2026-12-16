@@ -284,6 +284,9 @@ export function LiabilityForm({
         replace: true,
         state: {
           notice: existing ? "Tagihan diperbarui." : "Tagihan tersimpan.",
+          // A newly created bill lives on the active tab; returning to a
+          // previously opened settled tab would hide it.
+          ...(!existing ? { billsTab: "active" } : {}),
         },
       });
     } catch (failure) {

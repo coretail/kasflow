@@ -127,14 +127,22 @@ export function HomePage() {
               <p>
                 Utang tanpa tempo <Nominal value={nextBill.total} />
               </p>
-              <Link className="text-link" to="/tagihan">
+              <Link
+                className="text-link"
+                to="/tagihan"
+                state={{ billsTab: "active" }}
+              >
                 Lihat semua tagihan <ArrowRight size={16} aria-hidden="true" />
               </Link>
             </>
           ) : nextBill?.kind === "noDueUnavailable" ? (
             <>
               <p>Utang tanpa tempo: nominal tidak tersedia</p>
-              <Link className="text-link" to="/tagihan">
+              <Link
+                className="text-link"
+                to="/tagihan"
+                state={{ billsTab: "active" }}
+              >
                 Lihat semua tagihan <ArrowRight size={16} aria-hidden="true" />
               </Link>
             </>

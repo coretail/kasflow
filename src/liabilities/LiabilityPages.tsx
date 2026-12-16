@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type MouseEvent } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { Link, useLocation, useNavigate, useParams } from "react-router";
 import type { Profile } from "../accounts/accounts";
 import { useProfile } from "../accounts/profile-context";
 import { asStorageError } from "../data/storage-error";
@@ -83,10 +83,19 @@ function UrgencyBadge({ bill }: { bill: ContractBill }) {
 
 export function BillsPage() {
   const { state } = useProfile();
+  const location = useLocation();
+  const navigate = useNavigate();
   const today = useJakartaToday();
   const profile = state.status === "ready" ? state.profile : undefined;
+  // Navigations that mean "show active bills" (for example after creating
+  // a bill, or from the home active-obligations summary) carry this request
+  // instead of restoring whichever tab was open before.
+  const requestedTab: BillsTab | undefined =
+    location.state?.billsTab === "active" ? "active" : undefined;
   const [savedView] = useState(readBillsView);
-  const [tab, setTab] = useState<BillsTab>(savedView?.tab ?? "active");
+  const [tab, setTab] = useState<BillsTab>(
+    requestedTab ?? savedView?.tab ?? "active",
+  );
   const restored = useRef(false);
   const parts = profile
     ? partitionBills(billSummaries(profile), today)
@@ -94,7 +103,48 @@ export function BillsPage() {
   const bills = tab === "active" ? parts.active : parts.settled;
 
   useEffect(() => {
+    if (!requestedTab) return;
+    try {
+      sessionStorage.setItem(
+        billsStorageKey,
+        JSON.stringify({ tab: requestedTab, y: 0, id: "" }),
+      );
+    } catch {
+      // Tab persistence is best-effort only.
+    }
+  }, [requestedTab]);
+
+  // The tab request belongs to this navigation only. Replacing the current
+  // history entry without it stops a later browser Back to this entry from
+  // reapplying the request over the tab the user has since chosen.
+  useEffect(() => {
+    if (!requestedTab) return;
+    restored.current = true;
+    const notice =
+      typeof location.state?.notice === "string"
+        ? location.state.notice
+        : undefined;
+    navigate(`${location.pathname}${location.search}${location.hash}`, {
+      replace: true,
+      state: notice ? { notice } : null,
+    });
+  }, [
+    location.hash,
+    location.pathname,
+    location.search,
+    location.state,
+    navigate,
+    requestedTab,
+  ]);
+
+  useEffect(() => {
     if (restored.current || !profile || !savedView) return;
+    // A navigation that explicitly requests a tab never restores scroll
+    // position or focus saved earlier, even for the same tab.
+    if (requestedTab) {
+      restored.current = true;
+      return;
+    }
     restored.current = true;
     const frame = requestAnimationFrame(() => {
       const link = document.getElementById(`bill-entry-${savedView.id}`);
@@ -102,7 +152,7 @@ export function BillsPage() {
       window.scrollTo(0, savedView.y);
     });
     return () => cancelAnimationFrame(frame);
-  }, [profile, savedView]);
+  }, [profile, requestedTab, savedView]);
 
   function remember(event: MouseEvent<HTMLAnchorElement>, id: string) {
     if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey)
