@@ -2,6 +2,11 @@ import { expect, test, type Page } from "@playwright/test";
 
 // 02:00 UTC is 09:00 WIB (Asia/Jakarta) on the same calendar day.
 const jan11Morning = new Date("2027-01-11T02:00:00.000Z");
+// The single controlled date for every Playwright Clock scenario, derived
+// from the simulated instant above rather than the system date.
+const controlledToday = jan11Morning.toLocaleDateString("en-CA", {
+  timeZone: "Asia/Jakarta",
+});
 
 function jakartaToday(): string {
   return new Date().toLocaleDateString("en-CA", {
@@ -37,13 +42,13 @@ async function createPaylater(
   title: string,
   total: string,
   firstDueDate: string,
+  recordedDate: string,
 ) {
-  const today = jakartaToday();
   await page.getByRole("link", { name: "Tambah catatan" }).click();
   await page.getByLabel("Jenis transaksi").selectOption("paylater");
   await page.getByLabel("Judul", { exact: true }).fill(title);
   await page.getByLabel("Total tagihan").fill(total);
-  await page.getByLabel("Tanggal pencatatan").fill(today);
+  await page.getByLabel("Tanggal pencatatan").fill(recordedDate);
   await page.getByLabel("Tenor (bulan)").fill("3");
   await page.getByLabel("Jatuh tempo pertama").fill(firstDueDate);
   const party = page.getByLabel("Pihak / pemberi pinjaman");
@@ -65,7 +70,13 @@ test("AC08: urgency follows Jakarta days through midnight, wake-up, partial paym
 }) => {
   await page.clock.install({ time: jan11Morning });
   await setupProfile(page);
-  await createPaylater(page, "Belanja ponsel", "1200000", "2027-01-15");
+  await createPaylater(
+    page,
+    "Belanja ponsel",
+    "1200000",
+    "2027-01-15",
+    controlledToday,
+  );
 
   const list = billsList(page);
   await expect(list.getByText("Terjadwal", { exact: true })).toBeVisible();
@@ -144,7 +155,6 @@ test("shows no-due debt without warnings and masks amounts in privacy mode", asy
 }) => {
   await page.clock.install({ time: jan11Morning });
   await setupProfile(page);
-  const today = jakartaToday();
 
   await page.getByRole("link", { name: "Tambah catatan" }).click();
   await page.getByLabel("Jenis transaksi").selectOption("debt");
@@ -152,7 +162,7 @@ test("shows no-due debt without warnings and masks amounts in privacy mode", asy
   await page.getByLabel("Pihak / pemberi pinjaman").fill("Koperasi");
   await page.getByLabel("Judul", { exact: true }).fill("Utang tanpa tempo");
   await page.getByLabel("Total tagihan").fill("250000");
-  await page.getByLabel("Tanggal pencatatan").fill(today);
+  await page.getByLabel("Tanggal pencatatan").fill(controlledToday);
   await page.getByLabel("Tenor (bulan)").fill("1");
   await page.getByLabel("Tanpa tanggal jatuh tempo (tenor 1 bulan)").check();
   await page.getByRole("button", { name: "Simpan tagihan" }).click();
@@ -178,9 +188,16 @@ test("shows no-due debt without warnings and masks amounts in privacy mode", asy
 test("updates another tab after a payment without reload", async ({ page }) => {
   await page.clock.install({ time: jan11Morning });
   await setupProfile(page);
-  await createPaylater(page, "Belanja tablet", "1200000", "2027-01-15");
+  await createPaylater(
+    page,
+    "Belanja tablet",
+    "1200000",
+    "2027-01-15",
+    controlledToday,
+  );
 
   const other = await page.context().newPage();
+  await other.clock.install({ time: jan11Morning });
   await other.goto("/tagihan");
   await other.getByRole("link", { name: /Belanja tablet/ }).click();
   await page.getByRole("link", { name: /Belanja tablet/ }).click();
@@ -238,11 +255,13 @@ test("final Phase 3A reconciliation through the UI and its continuation", async 
   await page.getByRole("link", { name: "Beranda", exact: true }).click();
   await expect(balanceRegion).toContainText("Rp6.500.000");
 
+  const today = jakartaToday();
   await createPaylater(
     page,
     "Belanja ponsel",
     "1200000",
-    addMonthsClamped(jakartaToday(), 1),
+    addMonthsClamped(today, 1),
+    today,
   );
   await page.getByRole("link", { name: "Beranda", exact: true }).click();
   await expect(balanceRegion).toContainText("Rp6.500.000");
@@ -345,7 +364,7 @@ async function createUndatedExisting(page: Page, title: string, total: string) {
 }
 
 async function createSettledPaylater(page: Page, title: string) {
-  await createPaylater(page, title, "1200000", "2027-01-15");
+  await createPaylater(page, title, "1200000", "2027-01-15", controlledToday);
   await page.getByRole("link", { name: new RegExp(title) }).click();
   const detail = page.getByRole("region", { name: "Rincian tagihan" });
   await page.getByRole("link", { name: "Lunasi" }).click();
@@ -379,7 +398,7 @@ test("creating a bill from the settled tab returns to the active tab", async ({
   await page.getByLabel("Jenis kewajiban").selectOption("paylater");
   await page.getByLabel("Judul", { exact: true }).fill("Baru aktif");
   await page.getByLabel("Total tagihan").fill("300000");
-  await page.getByLabel("Tanggal pencatatan").fill(jakartaToday());
+  await page.getByLabel("Tanggal pencatatan").fill(controlledToday);
   await page.getByLabel("Tenor (bulan)").fill("1");
   await page.getByLabel("Jatuh tempo pertama").fill("2027-02-15");
   const party = page.getByLabel("Pihak / pemberi pinjaman");
@@ -416,7 +435,7 @@ test("home active-obligations summary opens the active tab after visiting settle
     .getByLabel("Judul", { exact: true })
     .fill("Utang tanpa tempo aktif");
   await page.getByLabel("Total tagihan").fill("250000");
-  await page.getByLabel("Tanggal pencatatan").fill(jakartaToday());
+  await page.getByLabel("Tanggal pencatatan").fill(controlledToday);
   await page.getByLabel("Tenor (bulan)").fill("1");
   await page.getByLabel("Tanpa tanggal jatuh tempo (tenor 1 bulan)").check();
   await page.getByRole("button", { name: "Simpan tagihan" }).click();
@@ -486,7 +505,7 @@ test("returning from a bill detail restores list focus and scroll position", asy
     "Posisi empat",
     "Posisi lima",
   ]) {
-    await createPaylater(page, title, "1200000", "2027-01-15");
+    await createPaylater(page, title, "1200000", "2027-01-15", controlledToday);
   }
 
   const list = billsList(page);
