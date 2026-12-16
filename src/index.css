@@ -573,6 +573,24 @@ button.control {
   margin-block: 12px;
 }
 
+.cash-impacts + .gold-warning,
+.gold-warning + .gold-warning {
+  margin-top: 8px;
+}
+
+.gold-warning {
+  border: 1px solid var(--border);
+  border-left-width: 4px;
+  border-radius: 8px;
+  padding: 10px 12px;
+  background: var(--canvas);
+  overflow-wrap: anywhere;
+}
+
+.gold-warning strong {
+  display: block;
+}
+
 .cash-impacts > div {
   display: grid;
   gap: 4px;
