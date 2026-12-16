@@ -48,6 +48,7 @@ async function createPaylater(
   await page.getByLabel("Tenor (bulan)").fill("3");
   await page.getByLabel("Jatuh tempo pertama").fill(firstDueDate);
   await page.getByRole("button", { name: "Simpan tagihan" }).click();
+  await expect(page).toHaveURL(/\/tagihan$/);
   await expect(
     page.getByRole("link", { name: new RegExp(title) }),
   ).toBeVisible();
