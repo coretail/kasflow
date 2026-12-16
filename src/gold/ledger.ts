@@ -106,7 +106,7 @@ export interface GoldTransactionDraft {
   notes: string;
 }
 
-function brandAndWeight(brand: string, weight: string) {
+export function brandAndWeight(brand: string, weight: string) {
   let normalized: string;
   try {
     normalized = normalizeGoldBrand(brand);
@@ -125,6 +125,22 @@ function brandAndWeight(brand: string, weight: string) {
   return { brand: normalized, weightUnits };
 }
 
+export function goldOpeningInput(id: string, draft: GoldOpeningDraft) {
+  const { brand, weightUnits } = brandAndWeight(draft.brand, draft.weight);
+  let openingCost: number | null = null;
+  if (draft.openingCost.trim()) {
+    try {
+      openingCost = positiveRupiah(parseRupiah(draft.openingCost));
+    } catch {
+      throw new GoldInputError(
+        "openingCost",
+        "Modal awal harus Rupiah positif dalam batas aman.",
+      );
+    }
+  }
+  return { id, brand, weightUnits, openingCost };
+}
+
 export function createGoldOpening(
   repo: LocalRepository,
   operationId: string,
@@ -140,26 +156,13 @@ export function createGoldOpening(
         read.list("transactions"),
       ]);
       if (!settings.length) throw new StorageError("profile-required");
-      const { brand, weightUnits } = brandAndWeight(draft.brand, draft.weight);
-      if (openings.some((row) => row.brand === brand))
-        throw new GoldInputError("brand", "Saldo awal merek sudah ada.", brand);
-      let openingCost: number | null = null;
-      if (draft.openingCost.trim()) {
-        try {
-          openingCost = positiveRupiah(parseRupiah(draft.openingCost));
-        } catch {
-          throw new GoldInputError(
-            "openingCost",
-            "Modal awal harus Rupiah positif dalam batas aman.",
-          );
-        }
-      }
-      const value = {
-        id: crypto.randomUUID(),
-        brand,
-        weightUnits,
-        openingCost,
-      };
+      const value = goldOpeningInput(crypto.randomUUID(), draft);
+      if (openings.some((row) => row.brand === value.brand))
+        throw new GoldInputError(
+          "brand",
+          "Saldo awal merek sudah ada.",
+          value.brand,
+        );
       goldBalances(
         [
           ...openings,
@@ -177,16 +180,13 @@ export function createGoldOpening(
   );
 }
 
-/** Preview and commit use this same function and the same ordering metadata. */
-export function previewGoldTransaction(
-  openings: readonly Opening[],
-  rows: readonly Transaction[],
+export function goldTransactionInput(
   accounts: readonly Account[],
   startDate: string,
   today: string,
   draft: GoldTransactionDraft,
-  identity: { id: string; createdAt: string },
-) {
+  id: string,
+): GoldInput {
   const { brand, weightUnits } = brandAndWeight(draft.brand, draft.weight);
   let pricePerGram: number;
   let amount: number;
@@ -212,7 +212,7 @@ export function previewGoldTransaction(
     );
   }
   const value: GoldInput = {
-    id: identity.id,
+    id,
     kind: draft.kind,
     accountId: account.id,
     date: draft.date,
@@ -225,6 +225,26 @@ export function previewGoldTransaction(
     liabilityId: null,
     gold: { brand, weightUnits, pricePerGram },
   };
+  return value;
+}
+
+/** Preview and commit use this same function and the same ordering metadata. */
+export function previewGoldTransaction(
+  openings: readonly Opening[],
+  rows: readonly Transaction[],
+  accounts: readonly Account[],
+  startDate: string,
+  today: string,
+  draft: GoldTransactionDraft,
+  identity: { id: string; createdAt: string },
+) {
+  const value = goldTransactionInput(
+    accounts,
+    startDate,
+    today,
+    draft,
+    identity.id,
+  );
   const candidate: GoldTransaction = {
     ...value,
     createdAt: identity.createdAt,
@@ -234,10 +254,11 @@ export function previewGoldTransaction(
   const beforeGold = goldBalances(openings, rows);
   const afterGold = goldBalances(openings, [...rows, candidate]);
   const beforeCash =
-    actualBalances(accounts, rows, today).byAccount.get(account.id) ?? 0;
+    actualBalances(accounts, rows, today).byAccount.get(value.accountId) ?? 0;
   const nextRows = [...rows, candidate];
   const afterCash =
-    actualBalances(accounts, nextRows, today).byAccount.get(account.id) ?? 0;
+    actualBalances(accounts, nextRows, today).byAccount.get(value.accountId) ??
+    0;
   periodCashFlow(nextRows, reportPeriod("monthly", today));
   periodCashFlow(nextRows, reportPeriod("monthly", draft.date));
   return {
@@ -245,7 +266,7 @@ export function previewGoldTransaction(
     beforeGold,
     afterGold,
     cash: {
-      accountId: account.id,
+      accountId: value.accountId,
       before: beforeCash,
       after: afterCash,
       negative: afterCash < 0,
