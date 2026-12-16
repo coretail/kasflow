@@ -41,12 +41,14 @@ async function createPaylater(
   const today = jakartaToday();
   await page.getByRole("link", { name: "Tambah catatan" }).click();
   await page.getByLabel("Jenis transaksi").selectOption("paylater");
-  await page.getByLabel("Pihak / pemberi pinjaman").fill("SPayLater");
   await page.getByLabel("Judul", { exact: true }).fill(title);
   await page.getByLabel("Total tagihan").fill(total);
   await page.getByLabel("Tanggal pencatatan").fill(today);
   await page.getByLabel("Tenor (bulan)").fill("3");
   await page.getByLabel("Jatuh tempo pertama").fill(firstDueDate);
+  const party = page.getByLabel("Pihak / pemberi pinjaman");
+  await party.fill("SPayLater");
+  await expect(party).toHaveValue("SPayLater");
   await page.getByRole("button", { name: "Simpan tagihan" }).click();
   await expect(page).toHaveURL(/\/tagihan$/);
   await expect(
