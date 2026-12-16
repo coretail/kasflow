@@ -1,4 +1,5 @@
 import { assertCalendarDate } from "../domain/calendar";
+import { rupiahFromBigInt } from "../domain/money";
 import type { InstallmentAllocation, LiabilitySummary } from "./liabilities";
 
 export type DatedUrgency = "overdue" | "today" | "soon" | "scheduled";
@@ -167,6 +168,7 @@ export function partitionBills(
 export type NextBill =
   | { kind: "dated"; bill: ContractBill }
   | { kind: "noDue"; total: number; count: number }
+  | { kind: "noDueUnavailable"; count: number }
   | { kind: "none" };
 
 /**
@@ -184,5 +186,14 @@ export function summarizeNextBill(
   if (noDue.length === 0) return { kind: "none" };
   let total = 0n;
   for (const bill of noDue) total += BigInt(bill.summary.remaining);
-  return { kind: "noDue", total: Number(total), count: noDue.length };
+  try {
+    return {
+      kind: "noDue",
+      total: rupiahFromBigInt(total),
+      count: noDue.length,
+    };
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    return { kind: "noDueUnavailable", count: noDue.length };
+  }
 }

@@ -131,6 +131,13 @@ export function HomePage() {
                 Lihat semua tagihan <ArrowRight size={16} aria-hidden="true" />
               </Link>
             </>
+          ) : nextBill?.kind === "noDueUnavailable" ? (
+            <>
+              <p>Utang tanpa tempo: nominal tidak tersedia</p>
+              <Link className="text-link" to="/tagihan">
+                Lihat semua tagihan <ArrowRight size={16} aria-hidden="true" />
+              </Link>
+            </>
           ) : (
             <p>Tidak ada tagihan aktif.</p>
           )}
