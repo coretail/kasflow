@@ -11,10 +11,17 @@ export const schemaV1 = {
   payments: "id, liabilityId, &transactionId",
   settings: "id, &scope",
   operations: "id",
+} satisfies Record<Exclude<StoreName, "goldOpenings"> | "operations", string>;
+
+export const schemaV2 = {
+  ...schemaV1,
+  transactions: `${schemaV1.transactions}, gold.brand`,
+  goldOpenings: "id, &brand",
 } satisfies Record<StoreName | "operations", string>;
 
 export function createDatabase(name = "kasflow", options?: DexieOptions) {
   const db = new Dexie(name, options);
   db.version(1).stores(schemaV1);
+  db.version(2).stores(schemaV2);
   return db;
 }

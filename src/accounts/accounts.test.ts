@@ -11,6 +11,7 @@ import {
   correctAccount,
   parseAccountDraft,
   previewCorrection,
+  readProfile,
   startProfile,
 } from "./accounts";
 
@@ -48,6 +49,15 @@ async function createProfile(repo: LocalRepository) {
   if (!account) throw new Error("Test requires an account");
   return account;
 }
+
+it("creates a new profile with the existing contract version and no gold openings", async () => {
+  const { first } = setup();
+  await createProfile(first);
+  const profile = await readProfile(first, today);
+  expect(profile.settings?.schemaVersion).toBe(1);
+  expect(profile.goldOpenings).toEqual([]);
+  expect(profile.balances.total).toBe(0);
+});
 
 it("accepts zero and negative opening balances but rejects fractions and overflow", () => {
   const base = { name: "Tunai", openingDate: today };

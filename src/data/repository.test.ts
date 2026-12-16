@@ -1,7 +1,7 @@
 import "fake-indexeddb/auto";
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createDatabase, schemaV1 } from "./database";
+import { createDatabase, schemaV2 } from "./database";
 import fixture from "./fixtures/backup-v1.json";
 import { createLocalRepository, type Change } from "./repository";
 import { entitySchemas } from "./schema";
@@ -247,7 +247,7 @@ describe("repository IndexedDB v1", () => {
     }
   });
 
-  it("rolls back a failed upgrade and retains the synthetic version 1 data and schema", async () => {
+  it("rolls back a failed future upgrade and retains the existing data and schema", async () => {
     const { connect, db } = setup();
     await db.open();
     await db.transaction("rw", ["accounts", "settings"], async () => {
@@ -258,8 +258,8 @@ describe("repository IndexedDB v1", () => {
 
     const candidate = connect();
     candidate
-      .version(2)
-      .stores({ ...schemaV1, testMigration: "id" })
+      .version(3)
+      .stores({ ...schemaV2, testMigration: "id" })
       .upgrade(async (tx) => {
         await tx.table("accounts").update(account.id, { openingBalance: 0 });
         await tx.table("testMigration").add({ id: operation(11) });
@@ -271,7 +271,7 @@ describe("repository IndexedDB v1", () => {
 
     const reopened = connect();
     await reopened.open();
-    expect(reopened.backendDB().version).toBe(10);
+    expect(reopened.backendDB().version).toBe(20);
     expect(
       reopened.backendDB().objectStoreNames.contains("testMigration"),
     ).toBe(false);

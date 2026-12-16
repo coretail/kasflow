@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { goldTransactionAmount, normalizeGoldBrand } from "../domain/gold";
 
 export const idSchema = z.uuid();
 export const revisionSchema = z.int().positive();
@@ -10,6 +11,21 @@ const name = z.string().trim().min(1);
 const amount = z.int().positive();
 const nonnegativeAmount = z.int().nonnegative();
 const categoryKind = z.enum(["income", "expense"]);
+const goldBrand = z
+  .string()
+  .min(1)
+  .refine(
+    (value) => {
+      try {
+        return value === normalizeGoldBrand(value);
+      } catch {
+        return false;
+      }
+    },
+    {
+      message: "Nama merek harus dinormalisasi.",
+    },
+  );
 
 const metadata = {
   id: idSchema,
@@ -58,9 +74,42 @@ const transaction = z.discriminatedUnion("kind", [
     destinationId: z.null(),
     fee: z.literal(0),
   }),
+  z
+    .strictObject({
+      ...cashFields,
+      kind: z.enum(["gold_buy", "gold_sell"]),
+      gold: z.strictObject({
+        brand: goldBrand,
+        weightUnits: amount,
+        pricePerGram: amount,
+      }),
+      liabilityId: z.null(),
+      categoryId: z.null(),
+      destinationId: z.null(),
+      fee: z.literal(0),
+    })
+    .refine(
+      (row) => {
+        try {
+          return (
+            row.amount ===
+            goldTransactionAmount(row.gold.weightUnits, row.gold.pricePerGram)
+          );
+        } catch {
+          return false;
+        }
+      },
+      { path: ["amount"], message: "Total emas tidak sesuai berat dan harga." },
+    ),
 ]);
 
 export const entitySchemas = {
+  goldOpenings: z.strictObject({
+    ...metadata,
+    brand: goldBrand,
+    weightUnits: amount,
+    openingCost: amount.nullable(),
+  }),
   accounts: z.strictObject({
     ...metadata,
     name,
@@ -105,6 +154,7 @@ export const entitySchemas = {
     startDate: calendarDate,
     currency: z.literal("IDR"),
     timeZone: z.literal("Asia/Jakarta"),
+    // Profile/backup contract version, independent of the IndexedDB version.
     schemaVersion: z.literal(1),
   }),
 };
