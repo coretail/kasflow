@@ -328,6 +328,10 @@ test("final Phase 3A reconciliation through the UI and its continuation", async 
     .click();
   await expect(detail).toContainText("3/3 lunas");
   await expect(detail).toContainText("Lunas");
+  await expect(detail).toContainText("Rp0");
+  await expect(
+    detail.getByRole("link", { name: /Pembayaran Belanja ponsel/ }),
+  ).toHaveCount(2);
 
   await detail
     .getByRole("link", { name: /Pembayaran Belanja ponsel/ })
@@ -340,9 +344,24 @@ test("final Phase 3A reconciliation through the UI and its continuation", async 
     .click();
   await expect(detail).toContainText("Rp700.000");
   await expect(detail).toContainText("1/3 lunas");
+  await expect(
+    detail.getByRole("link", { name: /Pembayaran Belanja ponsel/ }),
+  ).toHaveCount(1);
 
   await page.reload();
   await expect(detail).toContainText("Rp700.000");
+  await page.getByRole("link", { name: "Riwayat", exact: true }).click();
+  await expect(historyList.getByRole("link")).toHaveCount(4);
+  const paymentRow = historyList.getByRole("link", {
+    name: /Pembayaran Belanja ponsel/,
+  });
+  await expect(paymentRow).toContainText("-Rp500.000");
+  await expect(paymentRow).not.toContainText("-Rp700.000");
+  const expenseRow = historyList.getByRole("link", {
+    name: /Belanja bulanan/,
+  });
+  await expect(expenseRow).toContainText("-Rp500.000");
+  await expect(historyList).not.toContainText("-Rp700.000");
   await page.getByRole("link", { name: "Beranda", exact: true }).click();
   await expect(balanceRegion).toContainText("Rp6.000.000");
 });
