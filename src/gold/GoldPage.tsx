@@ -70,7 +70,11 @@ export default function GoldPage() {
                   Jual emas
                 </Link>
               </div>
-              <GoldOpenings profile={profile} />
+              <GoldOpenings
+                key={detailOpen ? "detail" : "list"}
+                profile={profile}
+                detailOpen={detailOpen}
+              />
             </>
           ) : null}
         </section>

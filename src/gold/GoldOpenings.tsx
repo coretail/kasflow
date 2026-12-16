@@ -434,8 +434,10 @@ function OpeningEditor({
             if (blocker.state === "blocked") blocker.reset();
           }}
           onConfirm={() => {
-            if (blocker.state === "blocked") blocker.proceed();
-            else onCancel();
+            if (blocker.state === "blocked") {
+              blocker.proceed();
+              onCancel();
+            } else onCancel();
           }}
         >
           <p>Isian yang belum disimpan akan hilang.</p>
@@ -481,7 +483,13 @@ function OpeningEditor({
   );
 }
 
-export default function GoldOpenings({ profile }: { profile: Profile }) {
+export default function GoldOpenings({
+  profile,
+  detailOpen = false,
+}: {
+  profile: Profile;
+  detailOpen?: boolean;
+}) {
   const { repo } = useProfile();
   const { hideAmounts } = usePreferences();
   const [editor, setEditor] = useState<Editor>();
@@ -572,7 +580,7 @@ export default function GoldOpenings({ profile }: { profile: Profile }) {
               <button
                 className="control"
                 type="button"
-                disabled={Boolean(editor)}
+                disabled={Boolean(editor) || detailOpen}
                 onClick={() => {
                   setNotice("");
                   setError("");
@@ -588,7 +596,7 @@ export default function GoldOpenings({ profile }: { profile: Profile }) {
                 <button
                   className="control"
                   type="button"
-                  disabled={Boolean(editor)}
+                  disabled={Boolean(editor) || detailOpen}
                   onClick={() => {
                     setNotice("");
                     setError("");
@@ -602,7 +610,7 @@ export default function GoldOpenings({ profile }: { profile: Profile }) {
               <button
                 className="control"
                 type="button"
-                disabled={Boolean(editor)}
+                disabled={Boolean(editor) || detailOpen}
                 onClick={() => startDelete(row)}
               >
                 Hapus saldo awal <span className="sr-only">{row.brand}</span>
@@ -615,6 +623,7 @@ export default function GoldOpenings({ profile }: { profile: Profile }) {
         <button
           type="button"
           className="control"
+          disabled={detailOpen}
           onClick={() => {
             setNotice("");
             setError("");
@@ -624,7 +633,7 @@ export default function GoldOpenings({ profile }: { profile: Profile }) {
           Catat saldo awal
         </button>
       )}
-      {editor && (
+      {!detailOpen && editor && (
         <OpeningEditor
           key={
             editor.kind === "edit"
