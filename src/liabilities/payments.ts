@@ -288,6 +288,14 @@ export function createPayment(
       state.remaining,
       today,
     );
+    // Settlement is only supplied with `expectedRemaining`; its amount must
+    // retire the whole latest remaining, never a partial balance.
+    if (expectedRemaining !== undefined && parsed.amount !== state.remaining) {
+      throw new PaymentInputError(
+        "amount",
+        "Pelunasan harus sama dengan seluruh sisa tagihan.",
+      );
+    }
     const repayment = repaymentInput(
       crypto.randomUUID(),
       state.liability,
