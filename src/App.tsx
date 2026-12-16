@@ -3,6 +3,7 @@ import AppShell from "./AppShell";
 import OnboardingPage from "./accounts/OnboardingPage";
 import ProfileProvider from "./accounts/ProfileProvider";
 import { HomePage, SettingsPage, EmptyPage } from "./pages";
+import GoldPage from "./gold/GoldPage";
 import PreferencesProvider from "./preferences/PreferencesProvider";
 import {
   CashDetailPage,
@@ -33,7 +34,7 @@ export default function App() {
               <Route path=":id/ubah" element={<CashEditorPage />} />
             </Route>
             <Route path="baru" element={<CashEditorPage />} />
-            <Route path="emas" element={<EmptyPage title="Tabungan emas" />} />
+            <Route path="emas" element={<GoldPage />} />
             <Route path="tagihan" element={<BillsPage />} />
             <Route path="tagihan/:id" element={<BillDetailPage />} />
             <Route path="tagihan/:id/ubah" element={<LiabilityEditorPage />} />

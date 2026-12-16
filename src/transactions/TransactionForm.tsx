@@ -343,6 +343,11 @@ export function TransactionForm({
         >
           {profile.settings ? "Buka Pengaturan" : "Mulai mencatat"}
         </Link>
+        {!existing && (
+          <Link className="text-link" to="/emas">
+            Emas
+          </Link>
+        )}
       </section>
     );
 
@@ -354,10 +359,17 @@ export function TransactionForm({
   return (
     <section className="panel cash-editor" aria-label="Form transaksi">
       {hideAmounts ? (
-        <p>
-          Tampilkan nominal melalui tombol privasi sebelum mengisi atau mengubah
-          transaksi.
-        </p>
+        <>
+          <p>
+            Tampilkan nominal melalui tombol privasi sebelum mengisi atau
+            mengubah transaksi.
+          </p>
+          {!existing && (
+            <Link className="text-link" to="/emas">
+              Emas
+            </Link>
+          )}
+        </>
       ) : (
         <form
           ref={attachForm}
@@ -375,6 +387,10 @@ export function TransactionForm({
                 disabled={existing?.kind === "transfer"}
                 onChange={(event) => {
                   const value = event.target.value;
+                  if (value === "gold") {
+                    void navigate("/emas");
+                    return;
+                  }
                   if (value === "debt" || value === "paylater") {
                     void navigate(
                       `/baru?jenis=${value === "debt" ? "utang" : "paylater"}`,
@@ -395,6 +411,7 @@ export function TransactionForm({
                   <>
                     <option value="debt">Utang</option>
                     <option value="paylater">PayLater</option>
+                    <option value="gold">Emas</option>
                   </>
                 )}
                 {(!existing || existing.kind === "transfer") && (
