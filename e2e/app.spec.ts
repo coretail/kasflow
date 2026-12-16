@@ -40,8 +40,9 @@ test("supports keyboard navigation, skip link and route focus on mobile", async 
 }) => {
   await page.setViewportSize({ width: 320, height: 700 });
   await page.goto("/");
-  await page.keyboard.press("Tab");
   const skip = page.getByRole("link", { name: "Lewati ke konten" });
+  await expect(skip).toBeVisible();
+  await page.keyboard.press("Tab");
   await expect(skip).toBeFocused();
   await page.keyboard.press("Enter");
   const main = page.getByRole("main");
