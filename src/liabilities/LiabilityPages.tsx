@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import type { Profile } from "../accounts/accounts";
 import { useProfile } from "../accounts/profile-context";
@@ -8,6 +8,7 @@ import { historyDate } from "../history/history";
 import Nominal from "../Nominal";
 import PageTitle from "../PageTitle";
 import { usePreferences } from "../preferences/preferences";
+import { useJakartaToday } from "../useJakartaToday";
 import type { BalanceImpact } from "../transactions/cash-records";
 import ConfirmDialog from "../transactions/ConfirmDialog";
 import { BalanceChanges } from "../transactions/TransactionForm";
@@ -19,31 +20,45 @@ import {
   summarizeLiability,
   type LiabilitySummary,
 } from "./liabilities";
+import {
+  installmentUrgency,
+  partitionBills,
+  urgencyLabels,
+  type ContractBill,
+} from "./due-dates";
 import { LiabilityForm, type ExistingLiability } from "./LiabilityForm";
 
 const kindLabels = { debt: "Utang", paylater: "PayLater" } as const;
 const originLabels = { new: "Baru", existing: "Sudah ada" } as const;
 
-function nextDueDate(summary: LiabilitySummary) {
-  for (const { row, remaining } of summary.allocations) {
-    if (remaining > 0 && row.dueDate !== null) return row.dueDate;
+type BillsTab = "active" | "settled";
+const billsStorageKey = "kasflow:bills-view";
+
+function readBillsView(): { tab: BillsTab; y: number; id: string } | null {
+  try {
+    const raw = sessionStorage.getItem(billsStorageKey);
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (
+      typeof parsed === "object" &&
+      parsed !== null &&
+      "tab" in parsed &&
+      (parsed.tab === "active" || parsed.tab === "settled") &&
+      "y" in parsed &&
+      typeof parsed.y === "number" &&
+      "id" in parsed &&
+      typeof parsed.id === "string"
+    ) {
+      return { tab: parsed.tab, y: parsed.y, id: parsed.id };
+    }
+  } catch {
+    // Corrupt or unavailable storage simply starts on the active tab.
   }
   return null;
 }
 
-function hasNoDueDate(summary: LiabilitySummary) {
-  return summary.installments.some((row) => row.dueDate === null);
-}
-
-function progressText(summary: LiabilitySummary) {
-  const settled = summary.allocations.filter(
-    ({ remaining }) => remaining === 0,
-  ).length;
-  return `${settled} dari ${summary.installments.length} lunas`;
-}
-
-function sortedSummaries(profile: Profile) {
-  const summaries = profile.liabilities.map((liability) =>
+function billSummaries(profile: Profile): LiabilitySummary[] {
+  return profile.liabilities.map((liability) =>
     summarizeLiability(
       liability,
       profile.installments,
@@ -51,27 +66,83 @@ function sortedSummaries(profile: Profile) {
       profile.transactions,
     ),
   );
-  return summaries.sort((a, b) => {
-    const aDue = nextDueDate(a);
-    const bDue = nextDueDate(b);
-    if (aDue && bDue && aDue !== bDue) return aDue.localeCompare(bDue);
-    if (aDue && !bDue) return -1;
-    if (!aDue && bDue) return 1;
-    return b.liability.recordedDate.localeCompare(a.liability.recordedDate);
-  });
+}
+
+function progressText(bill: ContractBill) {
+  const { settledCount, progressTotal } = bill.summary.result;
+  return `${settledCount} dari ${progressTotal} lunas`;
+}
+
+function UrgencyBadge({ bill }: { bill: ContractBill }) {
+  return (
+    <span className={`urgency-badge urgency-${bill.urgency}`}>
+      {urgencyLabels[bill.urgency]}
+    </span>
+  );
 }
 
 export function BillsPage() {
   const { state } = useProfile();
+  const today = useJakartaToday();
   const profile = state.status === "ready" ? state.profile : undefined;
-  const summaries = profile ? sortedSummaries(profile) : [];
+  const [savedView] = useState(readBillsView);
+  const [tab, setTab] = useState<BillsTab>(savedView?.tab ?? "active");
+  const restored = useRef(false);
+  const parts = profile
+    ? partitionBills(billSummaries(profile), today)
+    : { active: [], settled: [] };
+  const bills = tab === "active" ? parts.active : parts.settled;
+
+  useEffect(() => {
+    if (restored.current || !profile || !savedView) return;
+    restored.current = true;
+    const frame = requestAnimationFrame(() => {
+      const link = document.getElementById(`bill-entry-${savedView.id}`);
+      link?.focus({ preventScroll: true });
+      window.scrollTo(0, savedView.y);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [profile, savedView]);
+
+  function remember(event: MouseEvent<HTMLAnchorElement>, id: string) {
+    if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey)
+      return;
+    try {
+      sessionStorage.setItem(
+        billsStorageKey,
+        JSON.stringify({ tab, y: window.scrollY, id }),
+      );
+    } catch {
+      // Scroll restoration is best-effort only.
+    }
+  }
+
+  function changeTab(next: BillsTab) {
+    setTab(next);
+    try {
+      sessionStorage.setItem(
+        billsStorageKey,
+        JSON.stringify({ tab: next, y: 0, id: "" }),
+      );
+    } catch {
+      // Tab persistence is best-effort only.
+    }
+    restored.current = true;
+  }
+
+  const totalBills = parts.active.length + parts.settled.length;
+  const onlyNoDue =
+    tab === "active" &&
+    parts.active.length > 0 &&
+    parts.active.every((bill) => bill.urgency === "none");
+
   return (
     <>
       <PageTitle title="Tagihan" />
       <section className="panel" aria-label="Daftar tagihan">
         {state.status === "loading" ? (
           <p role="status">Membuka tagihan…</p>
-        ) : summaries.length === 0 ? (
+        ) : totalBills === 0 ? (
           <>
             <p>Belum ada tagihan. Catat utang atau pembelian PayLater.</p>
             <Link className="primary-action" to="/baru?jenis=utang">
@@ -80,42 +151,108 @@ export function BillsPage() {
           </>
         ) : (
           <>
-            <ul className="cash-ledger">
-              {summaries.map((summary) => {
-                const due = nextDueDate(summary);
-                return (
-                  <li key={summary.liability.id}>
-                    <Link
-                      to={`/tagihan/${summary.liability.id}`}
-                      className="cash-row"
-                    >
-                      <span>
-                        <strong>{summary.liability.title}</strong>
-                        <small>
-                          {summary.liability.party} ·{" "}
-                          {kindLabels[summary.liability.kind]}
-                        </small>
-                        <small>
-                          {due
-                            ? `Jatuh tempo ${historyDate(due)}`
-                            : hasNoDueDate(summary)
-                              ? "Tanpa tempo"
-                              : "Lunas"}
-                          {" · "}
-                          {progressText(summary)}
-                        </small>
-                      </span>
-                      <span>
-                        <Nominal value={summary.remaining} />
-                        <small>
-                          dari <Nominal value={summary.liability.totalDue} />
-                        </small>
-                      </span>
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
+            <div
+              className="bill-tabs"
+              role="tablist"
+              aria-label="Kelompok tagihan"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === "active"}
+                className="bill-tab"
+                data-active={tab === "active" || undefined}
+                onClick={() => changeTab("active")}
+              >
+                Aktif ({parts.active.length})
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === "settled"}
+                className="bill-tab"
+                data-active={tab === "settled" || undefined}
+                onClick={() => changeTab("settled")}
+              >
+                Lunas ({parts.settled.length})
+              </button>
+            </div>
+            {bills.length === 0 ? (
+              <p>
+                {tab === "active"
+                  ? "Tidak ada tagihan aktif."
+                  : "Belum ada tagihan lunas."}
+              </p>
+            ) : (
+              <>
+                {onlyNoDue && (
+                  <p>Tagihan berikut tidak memiliki jadwal jatuh tempo.</p>
+                )}
+                <ul className="cash-ledger">
+                  {bills.map((bill) => {
+                    const { liability } = bill.summary;
+                    const settledTab = tab === "settled";
+                    return (
+                      <li key={liability.id}>
+                        <Link
+                          id={`bill-entry-${liability.id}`}
+                          to={`/tagihan/${liability.id}`}
+                          className="cash-row"
+                          onClick={(event) => remember(event, liability.id)}
+                        >
+                          <span>
+                            <strong>{liability.title}</strong>
+                            <small>
+                              {liability.party} · {kindLabels[liability.kind]}
+                            </small>
+                            <small>
+                              {settledTab ? (
+                                <>Lunas · {progressText(bill)}</>
+                              ) : (
+                                <>
+                                  {bill.dueDate
+                                    ? `Jatuh tempo ${historyDate(bill.dueDate)}`
+                                    : "Tanpa tempo"}
+                                  {" · "}
+                                  {progressText(bill)} ·{" "}
+                                  {
+                                    obligationStatusLabels[
+                                      bill.summary.result.status
+                                    ]
+                                  }
+                                </>
+                              )}
+                            </small>
+                            <small>
+                              <UrgencyBadge bill={bill} />
+                            </small>
+                          </span>
+                          <span>
+                            <Nominal
+                              value={
+                                settledTab
+                                  ? liability.totalDue
+                                  : bill.summary.remaining
+                              }
+                            />
+                            <small>
+                              {settledTab ? (
+                                "total tagihan"
+                              ) : (
+                                <>
+                                  cicilan terkait{" "}
+                                  <Nominal value={bill.installmentRemaining} />
+                                </>
+                              )}
+                            </small>
+                          </span>
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </>
+            )}
             <div className="account-actions">
               <Link className="control" to="/baru?jenis=utang">
                 Tambah tagihan
@@ -274,6 +411,7 @@ function BillDetail({
 }) {
   const { liability, loanIn, paid, remaining, result } = summary;
   const { hideAmounts } = usePreferences();
+  const today = useJakartaToday();
   const disbursementAccount = loanIn
     ? profile.accounts.find(({ id }) => id === loanIn.accountId)
     : undefined;
@@ -361,8 +499,10 @@ function BillDetail({
       </dl>
       <h3>Jadwal cicilan</h3>
       <ol className="cash-ledger">
-        {result.perInstallment.map(
-          ({ row, remaining: rowRemaining, status }) => (
+        {result.perInstallment.map((item) => {
+          const urgency = installmentUrgency(item, today);
+          const { row, remaining: rowRemaining, status } = item;
+          return (
             <li key={row.id} className="cash-row">
               <span>
                 <strong>Cicilan ke-{row.sequence}</strong>
@@ -370,12 +510,15 @@ function BillDetail({
                   {row.dueDate ? historyDate(row.dueDate) : "Tanpa tempo"}
                   {" · "}
                   {obligationStatusLabels[status]}
+                  {urgency !== "settled" && urgency !== "none" && (
+                    <> · {urgencyLabels[urgency]}</>
+                  )}
                 </small>
               </span>
               <Nominal value={rowRemaining} />
             </li>
-          ),
-        )}
+          );
+        })}
       </ol>
       {remaining > 0 && !hideAmounts && (
         <div className="account-actions">

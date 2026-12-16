@@ -12,6 +12,7 @@ Aplikasi membuka database IndexedDB `kasflow` melalui repository. Pembacaan prof
 - Onboarding membuat setelan, rekening pertama, dan kategori bawaan dalam satu commit. Rekening arsip tetap tersimpan beserta riwayatnya. Koreksi memeriksa revision dan memastikan saldo yang dikonfirmasi masih cocok dengan hasil hitung terbaru.
 - Pencatatan kewajiban (utang/PayLater) membuat kontrak, jadwal cicilan, dan pencairan `loan_in` dalam satu commitWith; utang lama dan PayLater tidak membuat mutasi kas. Edit dan hapus kontrak membaca ulang kontrak, jadwal, pencairan, dan pembayaran dalam transaksi tulis yang sama, menolak struktur yang sudah memiliki pembayaran, dan membalik pencairan tanpa transaksi kompensasi.
 - Pembayaran tagihan menyimpan satu transaksi `repayment` dan satu record `payments` secara atomik. Alokasi pembayaran ke cicilan selalu dihitung ulang dari kontrak, jadwal, dan seluruh repayment terkait (terurut tanggal, createdAt, lalu ID); tidak ada angka alokasi yang disimpan. Nominal, rekening, dan tanggal pembayaran berasal dari transaksi `repayment`.
+- Status pembayaran, progres, urgensi jatuh tempo (Lewat tempo/Hari ini/Segera/Terjadwal/Tanpa tempo), dan urutan prioritas daftar tagihan juga merupakan nilai turunan dari hasil alokasi dan tanggal bisnis Asia/Jakarta (`useJakartaToday`); tidak disimpan sebagai field di database.
 
 ## Versi dan pengujian pemulihan
 
