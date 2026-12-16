@@ -509,3 +509,106 @@ it("rejects a payment that would cross the safe integer bound", async () => {
   expect(await first.list("payments")).toEqual([]);
   expect(await first.list("transactions")).toEqual([]);
 });
+
+it("settlement requires the full remaining amount and rejects partial settlement", async () => {
+  const { first } = setup();
+  const account = await createProfile(first);
+  const contract = await createContract(first);
+
+  // Partial payments remain available through the non-settlement flow, but
+  // a settlement naming the full remaining must not charge only part of it.
+  await expect(
+    createPayment(
+      first,
+      crypto.randomUUID(),
+      contract.id,
+      contract.revision,
+      paymentDraft(account.id, "400.000"),
+      1_200_000,
+      undefined,
+      today,
+    ),
+  ).rejects.toThrow("Pelunasan harus sama dengan seluruh sisa tagihan.");
+  expect(await first.list("payments")).toEqual([]);
+  expect(await first.list("transactions")).toEqual([]);
+  let profile = await readProfile(first, today);
+  expect(profile.balances.total).toBe(2_000_000);
+  expect(
+    allocatePayments(
+      contract,
+      profile.installments,
+      profile.payments,
+      profile.transactions,
+    ).remaining,
+  ).toBe(1_200_000);
+
+  // The full remaining settlement commits and retires the contract.
+  await createPayment(
+    first,
+    crypto.randomUUID(),
+    contract.id,
+    contract.revision,
+    paymentDraft(account.id, "1.200.000"),
+    1_200_000,
+    undefined,
+    today,
+  );
+  profile = await readProfile(first, today);
+  const result = allocatePayments(
+    contract,
+    profile.installments,
+    profile.payments,
+    profile.transactions,
+  );
+  expect(result.remaining).toBe(0);
+  expect(result.status).toBe("settled");
+  expect(profile.balances.total).toBe(800_000);
+});
+
+it("rejects a stale settlement confirmation after another tab changes the remaining", async () => {
+  const { first, second } = setup();
+  const account = await createProfile(first);
+  const contract = await createContract(first);
+  const seenBySecond = (await readProfile(second, today)).liabilities[0];
+  if (!seenBySecond) throw new Error("Contract missing in test");
+
+  // The other tab pays part of the bill first: remaining drops to Rp800.000.
+  await createPayment(
+    second,
+    crypto.randomUUID(),
+    seenBySecond.id,
+    seenBySecond.revision,
+    paymentDraft(account.id, "400.000"),
+    undefined,
+    undefined,
+    today,
+  );
+
+  // This tab confirms against the remaining it saw before that payment.
+  await expect(
+    createPayment(
+      first,
+      crypto.randomUUID(),
+      contract.id,
+      contract.revision,
+      paymentDraft(account.id, "1.200.000"),
+      1_200_000,
+      undefined,
+      today,
+    ),
+  ).rejects.toThrow(
+    "Sisa tagihan berubah sejak pratinjau. Tinjau kembali sebelum membayar.",
+  );
+
+  const profile = await readProfile(first, today);
+  expect(profile.payments).toHaveLength(1);
+  expect(profile.balances.total).toBe(1_600_000);
+  expect(
+    allocatePayments(
+      contract,
+      profile.installments,
+      profile.payments,
+      profile.transactions,
+    ).remaining,
+  ).toBe(800_000);
+});

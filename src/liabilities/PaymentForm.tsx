@@ -107,12 +107,19 @@ export function PaymentForm({
     ),
   );
   const [draft, setDraft] = useState(initial);
+  // Capture the transaction revision seen when the edit form opened.
+  // `editing` is derived from the live profile prop, so using it at commit
+  // time would let a stale draft overwrite a payment saved in another tab.
+  const [initialRevision] = useState(() =>
+    mode.type === "edit" ? mode.transaction.revision : undefined,
+  );
   const [issues, setIssues] = useState<{
     text: string;
     field?: keyof PaymentDraft;
     stale?: boolean;
   }>();
   const [approved, setApproved] = useState<BalanceImpact[]>();
+  const [expectedRemaining, setExpectedRemaining] = useState<number>();
   const [pending, setPending] = useState(false);
   const operation = useRef<string | null>(null);
   const saving = useRef(false);
@@ -195,7 +202,9 @@ export function PaymentForm({
     try {
       const needsConfirmation = settlement || Boolean(editing);
       if (needsConfirmation && !confirmation) {
-        setApproved(getPreview().impacts);
+        const preview = getPreview();
+        setApproved(preview.impacts);
+        if (settlement) setExpectedRemaining(preview.before.remaining);
         return;
       }
       saving.current = true;
@@ -207,7 +216,7 @@ export function PaymentForm({
           repo,
           operation.current,
           editing.payment.id,
-          editing.transaction.revision,
+          initialRevision ?? editing.transaction.revision,
           draft,
           confirmation ?? [],
           commitToday,
@@ -220,7 +229,9 @@ export function PaymentForm({
           liability.id,
           liability.revision,
           draft,
-          settlement ? preview.before.remaining : undefined,
+          settlement
+            ? (expectedRemaining ?? preview.before.remaining)
+            : undefined,
           settlement ? (confirmation ?? preview.impacts) : undefined,
           commitToday,
         );
@@ -235,9 +246,36 @@ export function PaymentForm({
       });
     } catch (failure) {
       setApproved(undefined);
+      setExpectedRemaining(undefined);
       const error = asStorageError(failure);
       const field =
         failure instanceof PaymentInputError ? failure.field : undefined;
+      if (
+        settlement &&
+        field === "amount" &&
+        (error.message ===
+          "Sisa tagihan berubah sejak pratinjau. Tinjau kembali sebelum membayar." ||
+          error.message ===
+            "Pelunasan harus sama dengan seluruh sisa tagihan." ||
+          error.message === "Nominal pembayaran melebihi sisa kewajiban.")
+      ) {
+        // Reload the latest remaining into the locked settlement amount.
+        // The old confirmation was cancelled above, so the refreshed amount
+        // must be reviewed again before it can be settled.
+        const latestRemaining = allocatePayments(
+          liability,
+          profile.installments,
+          profile.payments,
+          profile.transactions,
+        ).remaining;
+        if (latestRemaining > 0) {
+          operation.current = null;
+          setDraft((current) => ({
+            ...current,
+            amount: integerFormat.format(latestRemaining),
+          }));
+        }
+      }
       setIssues({ text: error.message, field, stale: error.code === "stale" });
     } finally {
       saving.current = false;
@@ -322,6 +360,7 @@ export function PaymentForm({
                   autoComplete="off"
                   required
                   value={draft.amount}
+                  disabled={settlement}
                   data-money-input=""
                   onChange={amountChange}
                 />
@@ -481,7 +520,10 @@ export function PaymentForm({
           }
           action={editing ? "Simpan perubahan" : "Lunasi sekarang"}
           pending={pending}
-          onCancel={() => setApproved(undefined)}
+          onCancel={() => {
+            setApproved(undefined);
+            setExpectedRemaining(undefined);
+          }}
           onConfirm={() => void save(approved)}
         >
           <dl className="cash-impacts">
