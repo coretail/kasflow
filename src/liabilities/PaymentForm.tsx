@@ -107,6 +107,12 @@ export function PaymentForm({
     ),
   );
   const [draft, setDraft] = useState(initial);
+  // Capture the transaction revision seen when the edit form opened.
+  // `editing` is derived from the live profile prop, so using it at commit
+  // time would let a stale draft overwrite a payment saved in another tab.
+  const [initialRevision] = useState(() =>
+    mode.type === "edit" ? mode.transaction.revision : undefined,
+  );
   const [issues, setIssues] = useState<{
     text: string;
     field?: keyof PaymentDraft;
@@ -207,7 +213,7 @@ export function PaymentForm({
           repo,
           operation.current,
           editing.payment.id,
-          editing.transaction.revision,
+          initialRevision ?? editing.transaction.revision,
           draft,
           confirmation ?? [],
           commitToday,

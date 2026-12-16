@@ -181,3 +181,79 @@ test("rejects overpayment on its field and edits a payment amount", async ({
     page.getByRole("region", { name: "Rincian pembayaran" }),
   ).toContainText("-Rp150.000");
 });
+
+test("rejects a stale two-tab payment edit instead of overwriting the newer amount", async ({
+  page,
+  context,
+}) => {
+  await setupProfile(page);
+  await createPaylater(page, "Belanja ponsel", "1200000");
+  await page.getByRole("link", { name: /Belanja ponsel/ }).click();
+  const detail = page.getByRole("region", { name: "Rincian tagihan" });
+
+  await page.getByRole("link", { name: "Bayar", exact: true }).click();
+  await expect(page.getByLabel("Nominal pembayaran")).toHaveValue("400.000");
+  await page.getByRole("button", { name: "Simpan pembayaran" }).click();
+  await expect(detail).toContainText("1/3 lunas");
+
+  await detail.getByRole("link", { name: /Pembayaran Belanja ponsel/ }).click();
+  await page.getByRole("link", { name: "Ubah pembayaran" }).click();
+  await expect(page.getByLabel("Nominal pembayaran")).toHaveValue("400.000");
+  const editUrl = page.url();
+
+  // Second tab raises the payment to Rp500.000 and saves.
+  const other = await context.newPage();
+  await other.goto(editUrl);
+  await expect(other.getByLabel("Nominal pembayaran")).toHaveValue("400.000");
+  await other.getByLabel("Nominal pembayaran").fill("500000");
+  await other.getByRole("button", { name: "Tinjau perubahan" }).click();
+  const otherConfirmation = other.getByRole("dialog", {
+    name: "Konfirmasi perubahan pembayaran",
+  });
+  await otherConfirmation
+    .getByRole("button", { name: "Simpan perubahan" })
+    .click();
+  const otherPaymentDetail = other.getByRole("region", {
+    name: "Rincian pembayaran",
+  });
+  await expect(otherPaymentDetail).toContainText("-Rp500.000");
+  await expect(otherPaymentDetail).toContainText("Rp700.000");
+
+  // First tab's live preview now shows the Rp1.500.000 balance before its
+  // stale Rp400.000 payment, so it has seen the second tab's revision.
+  await expect(
+    page.getByText("Rp1.500.000", { exact: true }).first(),
+  ).toBeVisible();
+
+  // First tab changes only the notes on its stale draft and confirms.
+  await page.getByText("Catatan opsional").click();
+  await page.getByLabel("Catatan", { exact: true }).fill("Catatan lama");
+  await page.getByRole("button", { name: "Tinjau perubahan" }).click();
+  const confirmation = page.getByRole("dialog", {
+    name: "Konfirmasi perubahan pembayaran",
+  });
+  await expect(confirmation).toBeVisible();
+  await confirmation.getByRole("button", { name: "Simpan perubahan" }).click();
+
+  await expect(page.getByRole("alert")).toContainText(
+    "Data sudah berubah. Muat ulang sebelum menyimpan kembali.",
+  );
+  await expect(
+    page.getByRole("button", { name: "Muat ulang pembayaran" }),
+  ).toBeVisible();
+  await expect(page.getByLabel("Catatan", { exact: true })).toHaveValue(
+    "Catatan lama",
+  );
+  await expect(page.getByLabel("Nominal pembayaran")).toHaveValue("400.000");
+
+  // The newer payment, its balance, remaining amount, and allocation stay.
+  await expect(otherPaymentDetail).toContainText("-Rp500.000");
+  await expect(otherPaymentDetail).toContainText("Rp700.000");
+  await expect(otherPaymentDetail).toContainText("Cicilan ke-1");
+  await expect(otherPaymentDetail).toContainText("Cicilan ke-2");
+  await other.getByRole("link", { name: "Beranda", exact: true }).click();
+  await expect(
+    other.getByRole("region", { name: "Saldo aktual" }),
+  ).toContainText("Rp1.500.000");
+  await other.close();
+});
