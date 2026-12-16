@@ -5,6 +5,8 @@ import ProfileProvider from "./accounts/ProfileProvider";
 import { HomePage, SettingsPage, EmptyPage } from "./pages";
 import GoldPage from "./gold/GoldPage";
 import GoldTransactionPage from "./gold/GoldTransactionPage";
+import { GoldDetailPage } from "./gold/GoldDetail";
+import { GoldTransactionEditPage } from "./gold/GoldTransactionPage";
 import PreferencesProvider from "./preferences/PreferencesProvider";
 import {
   CashDetailPage,
@@ -35,7 +37,13 @@ export default function App() {
               <Route path=":id/ubah" element={<CashEditorPage />} />
             </Route>
             <Route path="baru" element={<CashEditorPage />} />
-            <Route path="emas" element={<GoldPage />} />
+            <Route path="emas" element={<GoldPage />}>
+              <Route path=":id" element={<GoldDetailPage />} />
+              <Route
+                path=":id/ubah"
+                element={<GoldTransactionEditPage base="/emas" />}
+              />
+            </Route>
             <Route path="emas/baru" element={<GoldTransactionPage />} />
             <Route path="tagihan" element={<BillsPage />} />
             <Route path="tagihan/:id" element={<BillDetailPage />} />

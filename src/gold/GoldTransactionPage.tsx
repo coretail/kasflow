@@ -1,16 +1,11 @@
-import {
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type FormEvent,
-} from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import {
   Link,
   useBeforeUnload,
   useBlocker,
+  useLocation,
   useNavigate,
+  useParams,
   useSearchParams,
 } from "react-router";
 import type { Profile } from "../accounts/accounts";
@@ -19,6 +14,7 @@ import { asStorageError } from "../data/storage-error";
 import { todayInJakarta } from "../domain/calendar";
 import {
   goldTransactionAmount,
+  formatGoldWeight,
   normalizeGoldBrand,
   parseGoldWeight,
 } from "../domain/gold";
@@ -36,6 +32,13 @@ import { useBeforeInputSelection } from "../useBeforeInputSelection";
 import { useCaretRestore } from "../useCaretRestore";
 import { useJakartaToday } from "../useJakartaToday";
 import { GoldWeight } from "./holdings";
+import GoldImpact from "./GoldImpact";
+import { isGoldRow, type GoldRow } from "./gold-row";
+import {
+  commitGoldCorrection,
+  previewGoldCorrection,
+  type GoldCorrectionImpact,
+} from "./corrections";
 import {
   createGoldTransaction,
   goldBalances,
@@ -54,26 +57,53 @@ const previewIdentity = {
 function GoldTransactionForm({
   profile,
   kind,
+  existing,
+  base = "/emas",
+  onReload,
 }: {
   profile: Profile;
   kind: "gold_buy" | "gold_sell";
+  existing?: GoldRow;
+  base?: "/emas" | "/riwayat";
+  onReload?: (row: GoldRow) => void;
 }) {
   const { repo } = useProfile();
   const { hideAmounts } = usePreferences();
   const navigate = useNavigate();
+  const location = useLocation();
+  const returnNotice =
+    typeof location.state?.returnNotice === "string"
+      ? location.state.returnNotice
+      : undefined;
   const today = useJakartaToday();
   const [initial] = useState<FormDraft>(() => ({
-    kind,
-    brand: "ANTAM",
-    customBrand: "",
-    weight: "",
-    pricePerGram: "",
-    accountId: latestActiveAccount(profile.accounts, profile.transactions),
-    date: todayInJakarta(new Date()),
-    notes: "",
+    kind: existing?.kind ?? kind,
+    brand:
+      existing && !["ANTAM", "UBS", "Galeri 24"].includes(existing.gold.brand)
+        ? "Lainnya"
+        : (existing?.gold.brand ?? "ANTAM"),
+    customBrand:
+      existing && !["ANTAM", "UBS", "Galeri 24"].includes(existing.gold.brand)
+        ? existing.gold.brand
+        : "",
+    weight: existing ? formatGoldWeight(existing.gold.weightUnits) : "",
+    pricePerGram: existing
+      ? new Intl.NumberFormat("id-ID").format(existing.gold.pricePerGram)
+      : "",
+    accountId:
+      existing?.accountId ??
+      latestActiveAccount(profile.accounts, profile.transactions),
+    date: existing?.date ?? todayInJakarta(new Date()),
+    notes: existing?.notes ?? "",
   }));
   const [draft, setDraft] = useState(initial);
-  const [issues, setIssues] = useState<{ field?: Field; text: string }>();
+  const [issues, setIssues] = useState<{
+    field?: Field;
+    text: string;
+    code?: string;
+  }>();
+  const [approved, setApproved] = useState<GoldCorrectionImpact>();
+  const [reloadConfirm, setReloadConfirm] = useState(false);
   const [pending, setPending] = useState(false);
   const form = useRef<HTMLFormElement>(null);
   const weight = useRef<HTMLInputElement>(null);
@@ -114,6 +144,7 @@ function GoldTransactionForm({
   function change<K extends Field>(field: K, value: FormDraft[K]) {
     operation.current = null;
     setIssues(undefined);
+    setApproved(undefined);
     setDraft((current) => ({ ...current, [field]: value }));
   }
 
@@ -151,18 +182,37 @@ function GoldTransactionForm({
     /* Show no total until both values are valid. */
   }
   let preview: ReturnType<typeof previewGoldTransaction> | undefined;
+  let correction: ReturnType<typeof previewGoldCorrection> | undefined;
   let previewFailure: unknown;
   if (draft.weight && draft.pricePerGram) {
     try {
-      preview = previewGoldTransaction(
-        profile.goldOpenings,
-        profile.transactions,
-        profile.accounts,
-        profile.settings!.startDate,
-        today,
-        data,
-        previewIdentity,
-      );
+      if (existing)
+        correction = previewGoldCorrection(
+          {
+            openings: profile.goldOpenings,
+            transactions: profile.transactions,
+            accounts: profile.accounts,
+            startDate: profile.settings!.startDate,
+          },
+          {
+            target: "transaction",
+            action: "update",
+            id: existing.id,
+            revision: existing.revision,
+            draft: data,
+          },
+          today,
+        );
+      else
+        preview = previewGoldTransaction(
+          profile.goldOpenings,
+          profile.transactions,
+          profile.accounts,
+          profile.settings!.startDate,
+          today,
+          data,
+          previewIdentity,
+        );
     } catch (error) {
       previewFailure = error;
     }
@@ -174,34 +224,70 @@ function GoldTransactionForm({
       ? previewFailure.message
       : "";
 
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function save(confirmed?: GoldCorrectionImpact) {
     if (saving.current || hideAmounts) return;
     setIssues(undefined);
     saving.current = true;
     setPending(true);
     try {
       const now = todayInJakarta(new Date());
-      previewGoldTransaction(
-        profile.goldOpenings,
-        profile.transactions,
-        profile.accounts,
-        profile.settings!.startDate,
-        now,
-        data,
-        previewIdentity,
-      );
+      if (existing && !confirmed) {
+        const result = previewGoldCorrection(
+          {
+            openings: profile.goldOpenings,
+            transactions: profile.transactions,
+            accounts: profile.accounts,
+            startDate: profile.settings!.startDate,
+          },
+          {
+            target: "transaction",
+            action: "update",
+            id: existing.id,
+            revision: existing.revision,
+            draft: data,
+          },
+          now,
+        );
+        setApproved(result.impact);
+        return;
+      }
+      if (!existing)
+        previewGoldTransaction(
+          profile.goldOpenings,
+          profile.transactions,
+          profile.accounts,
+          profile.settings!.startDate,
+          now,
+          data,
+          previewIdentity,
+        );
       operation.current ??= crypto.randomUUID();
-      await createGoldTransaction(repo, operation.current, data, now);
+      if (existing && confirmed)
+        await commitGoldCorrection(
+          repo,
+          operation.current,
+          {
+            target: "transaction",
+            action: "update",
+            id: existing.id,
+            revision: existing.revision,
+            draft: data,
+          },
+          confirmed,
+          now,
+        );
+      else await createGoldTransaction(repo, operation.current, data, now);
       allowExit.current = true;
-      void navigate("/emas", {
+      void navigate(existing ? `${base}/${existing.id}` : "/emas", {
         replace: true,
-        state: { notice: "Transaksi emas tersimpan." },
+        state: { notice: "Transaksi emas tersimpan.", returnNotice },
       });
     } catch (failure) {
       const error = asStorageError(failure);
+      setApproved(undefined);
       setIssues({
         text: error.message,
+        code: error.code,
         field:
           failure instanceof GoldInputError
             ? (failure.field as Field)
@@ -232,6 +318,7 @@ function GoldTransactionForm({
   const activeAccounts = profile.accounts.filter(
     (account) => account.archivedAt === null,
   );
+  const returnTo = existing ? `${base}/${existing.id}` : "/emas";
   if (!activeAccounts.length)
     return (
       <section className="panel cash-editor">
@@ -246,7 +333,11 @@ function GoldTransactionForm({
       {hideAmounts ? (
         <>
           <p>Tampilkan nominal untuk mengisi transaksi emas.</p>
-          <Link className="text-link" to="/emas">
+          <Link
+            className="text-link"
+            to={returnTo}
+            state={existing ? { returnNotice } : undefined}
+          >
             Kembali ke emas
           </Link>
         </>
@@ -254,7 +345,10 @@ function GoldTransactionForm({
         <form
           ref={attachForm}
           className="cash-form"
-          onSubmit={(event) => void submit(event)}
+          onSubmit={(event) => {
+            event.preventDefault();
+            void save();
+          }}
           noValidate
         >
           <fieldset className="cash-fields" disabled={pending}>
@@ -449,6 +543,9 @@ function GoldTransactionForm({
                 </div>
               </dl>
             )}
+            {correction && (
+              <GoldImpact impact={correction.impact} profile={profile} />
+            )}
             {preview?.cash.negative && (
               <p>Saldo kas rekening akan negatif. Anda tetap bisa menyimpan.</p>
             )}
@@ -461,15 +558,30 @@ function GoldTransactionForm({
               {issues.text} Isian Anda tetap tersedia.
             </p>
           )}
+          {existing && issues?.code === "stale" && (
+            <button
+              type="button"
+              className="control"
+              onClick={() => setReloadConfirm(true)}
+            >
+              Muat ulang transaksi
+            </button>
+          )}
           <div className="account-actions">
             <button className="primary-action" type="submit" disabled={pending}>
               {pending
                 ? "Menyimpan…"
-                : draft.kind === "gold_buy"
-                  ? "Simpan pembelian"
-                  : "Simpan penjualan"}
+                : existing
+                  ? "Tinjau perubahan"
+                  : draft.kind === "gold_buy"
+                    ? "Simpan pembelian"
+                    : "Simpan penjualan"}
             </button>
-            <Link className="text-link" to="/emas">
+            <Link
+              className="text-link"
+              to={returnTo}
+              state={existing ? { returnNotice } : undefined}
+            >
               Kembali
             </Link>
           </div>
@@ -485,7 +597,118 @@ function GoldTransactionForm({
           <p>Isian yang belum disimpan akan hilang.</p>
         </ConfirmDialog>
       )}
+      {approved && !hideAmounts && (
+        <ConfirmDialog
+          title="Konfirmasi perubahan transaksi emas"
+          action="Simpan perubahan"
+          pending={pending}
+          onCancel={() => setApproved(undefined)}
+          onConfirm={() => void save(approved)}
+        >
+          <GoldImpact impact={approved} profile={profile} />
+        </ConfirmDialog>
+      )}
+      {reloadConfirm && !hideAmounts && existing && (
+        <ConfirmDialog
+          title="Muat ulang transaksi emas?"
+          action="Muat ulang"
+          pending={pending}
+          onCancel={() => setReloadConfirm(false)}
+          onConfirm={() => {
+            if (saving.current) return;
+            saving.current = true;
+            setPending(true);
+            void repo
+              .get("transactions", existing.id)
+              .then((row) => {
+                if (row && isGoldRow(row) && onReload) onReload(row);
+                else {
+                  setReloadConfirm(false);
+                  setIssues({
+                    text: "Transaksi sudah dihapus di tab lain.",
+                    code: "deleted",
+                  });
+                }
+              })
+              .catch((error: unknown) => {
+                setReloadConfirm(false);
+                setIssues({ text: asStorageError(error).message });
+              })
+              .finally(() => {
+                saving.current = false;
+                setPending(false);
+              });
+          }}
+        >
+          <p>Isian yang belum disimpan akan diganti dengan data terbaru.</p>
+        </ConfirmDialog>
+      )}
     </section>
+  );
+}
+
+function GoldEditController({
+  profile,
+  id,
+  base,
+  initialRow,
+}: {
+  profile: Profile;
+  id: string;
+  base: "/emas" | "/riwayat";
+  initialRow?: GoldRow;
+}) {
+  const [original, setOriginal] = useState(
+    () =>
+      initialRow ??
+      profile.transactions.find(
+        (row): row is GoldRow => row.id === id && isGoldRow(row),
+      ),
+  );
+  if (!original)
+    return (
+      <section className="panel cash-editor">
+        <p>Transaksi emas tidak ditemukan.</p>
+        <Link className="text-link" to={base}>
+          Kembali
+        </Link>
+      </section>
+    );
+  return (
+    <GoldTransactionForm
+      key={`${original.id}:${original.revision}`}
+      profile={profile}
+      kind={original.kind}
+      existing={original}
+      base={base}
+      onReload={setOriginal}
+    />
+  );
+}
+
+export function GoldTransactionEditPage({
+  base,
+  showTitle = true,
+  initialRow,
+}: {
+  base: "/emas" | "/riwayat";
+  showTitle?: boolean;
+  initialRow?: GoldRow;
+}) {
+  const { state } = useProfile();
+  const { id } = useParams();
+  return (
+    <>
+      {showTitle && <PageTitle title="Ubah transaksi emas" />}
+      {state.status === "ready" && id && state.profile.settings && (
+        <GoldEditController
+          profile={state.profile}
+          id={id}
+          base={base}
+          initialRow={initialRow}
+        />
+      )}
+    </>
   );
 }
 

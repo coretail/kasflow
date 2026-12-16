@@ -27,6 +27,9 @@ import {
 import ConfirmDialog from "./ConfirmDialog";
 import { BalanceChanges, TransactionForm } from "./TransactionForm";
 import { LiabilityForm } from "../liabilities/LiabilityForm";
+import GoldDetail from "../gold/GoldDetail";
+import { isGoldRow } from "../gold/gold-row";
+import { GoldTransactionEditPage } from "../gold/GoldTransactionPage";
 
 const displayDate = new Intl.DateTimeFormat("id-ID", {
   timeZone: "UTC",
@@ -126,6 +129,15 @@ function Editor({
   const [existing] = useState(() =>
     profile.transactions.find(({ id }) => id === transactionId),
   );
+  if (existing && isGoldRow(existing)) {
+    return (
+      <GoldTransactionEditPage
+        base="/riwayat"
+        showTitle={false}
+        initialRow={existing}
+      />
+    );
+  }
   if (transactionId && (!existing || !isEditableCash(existing))) {
     return (
       <section className="panel cash-editor">
@@ -384,7 +396,14 @@ export function CashDetailPage() {
     <>
       <PageTitle title="Detail transaksi" />
       {profile &&
-        (row && isEditableCash(row) ? (
+        (row && isGoldRow(row) ? (
+          <GoldDetail
+            key={row.id}
+            profile={profile}
+            row={row}
+            base="/riwayat"
+          />
+        ) : row && isEditableCash(row) ? (
           <Detail key={row.id} row={row} profile={profile} />
         ) : source ? (
           <SourceDetail profile={profile} entry={source} entries={entries} />

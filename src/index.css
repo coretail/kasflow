@@ -455,6 +455,12 @@ button.control {
   font-weight: 700;
 }
 
+.cash-row .gold-history-value .nominal {
+  display: inline;
+  text-align: inherit;
+  font-weight: inherit;
+}
+
 .cash-row .cash-row-fee {
   text-align: right;
   margin-top: 2px;

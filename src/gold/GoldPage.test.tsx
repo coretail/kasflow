@@ -56,7 +56,7 @@ it("reports invalid holdings without inventing a zero balance", () => {
   state = {
     status: "ready",
     profile: {
-      settings: {},
+      settings: { startDate: "2026-12-01" },
       goldOpenings: [{ brand: "ANTAM", weightUnits: 0 }],
       transactions: [],
     } as unknown as Profile,
@@ -72,7 +72,8 @@ it("keeps a sold-out brand visible with its zero balance", () => {
   state = {
     status: "ready",
     profile: {
-      settings: {},
+      settings: { startDate: "2026-12-01" },
+      accounts: [],
       goldOpenings: [
         { id: "a", brand: "ANTAM", weightUnits: 10000, openingCost: null },
       ],
@@ -80,9 +81,12 @@ it("keeps a sold-out brand visible with its zero balance", () => {
         {
           id: "a",
           kind: "gold_sell",
+          title: "Jual emas ANTAM",
+          amount: 2000000,
+          accountId: "account",
           date: "2026-12-16",
           createdAt: "2026-12-16T03:00:00.000Z",
-          gold: { brand: "ANTAM", weightUnits: 10000 },
+          gold: { brand: "ANTAM", weightUnits: 10000, pricePerGram: 2000000 },
         },
       ],
     } as unknown as Profile,
