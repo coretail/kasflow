@@ -344,7 +344,7 @@ export function TransactionForm({
           {profile.settings ? "Buka Pengaturan" : "Mulai mencatat"}
         </Link>
         {!existing && (
-          <Link className="text-link" to="/emas">
+          <Link className="text-link" to="/emas/baru?aksi=beli">
             Emas
           </Link>
         )}
@@ -365,7 +365,7 @@ export function TransactionForm({
             mengubah transaksi.
           </p>
           {!existing && (
-            <Link className="text-link" to="/emas">
+            <Link className="text-link" to="/emas/baru?aksi=beli">
               Emas
             </Link>
           )}
@@ -388,7 +388,7 @@ export function TransactionForm({
                 onChange={(event) => {
                   const value = event.target.value;
                   if (value === "gold") {
-                    void navigate("/emas");
+                    void navigate("/emas/baru?aksi=beli");
                     return;
                   }
                   if (value === "debt" || value === "paylater") {

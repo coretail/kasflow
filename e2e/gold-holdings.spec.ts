@@ -110,5 +110,5 @@ test("Tambah offers Emas and protects a dirty draft", async ({ page }) => {
   );
   await page.getByLabel("Jenis transaksi").selectOption("gold");
   await dialog.getByRole("button", { name: "Buang perubahan" }).click();
-  await expect(page).toHaveURL(/\/emas$/);
+  await expect(page).toHaveURL(/\/emas\/baru\?aksi=beli$/);
 });

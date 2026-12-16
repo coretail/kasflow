@@ -4,6 +4,7 @@ import OnboardingPage from "./accounts/OnboardingPage";
 import ProfileProvider from "./accounts/ProfileProvider";
 import { HomePage, SettingsPage, EmptyPage } from "./pages";
 import GoldPage from "./gold/GoldPage";
+import GoldTransactionPage from "./gold/GoldTransactionPage";
 import PreferencesProvider from "./preferences/PreferencesProvider";
 import {
   CashDetailPage,
@@ -35,6 +36,7 @@ export default function App() {
             </Route>
             <Route path="baru" element={<CashEditorPage />} />
             <Route path="emas" element={<GoldPage />} />
+            <Route path="emas/baru" element={<GoldTransactionPage />} />
             <Route path="tagihan" element={<BillsPage />} />
             <Route path="tagihan/:id" element={<BillDetailPage />} />
             <Route path="tagihan/:id/ubah" element={<LiabilityEditorPage />} />

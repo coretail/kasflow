@@ -52,8 +52,15 @@ export default function GoldPage() {
                 </dl>
               </>
             )}
+            <div className="account-actions">
+              <Link className="primary-action" to="/emas/baru?aksi=beli">
+                Beli emas
+              </Link>
+              <Link className="control" to="/emas/baru?aksi=jual">
+                Jual emas
+              </Link>
+            </div>
             <GoldOpenings profile={profile} />
-            <p>Pencatatan beli dan jual emas sedang disiapkan.</p>
           </>
         ) : null}
       </section>
