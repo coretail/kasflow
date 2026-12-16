@@ -228,3 +228,78 @@ test("shows field errors, keeps input, hides amounts in privacy mode, and edits 
     0,
   );
 });
+
+test("rejects a stale two-tab edit instead of restoring Rp250.000 over Rp500.000", async ({
+  page,
+  context,
+}) => {
+  await setupProfile(page, "0");
+  const today = jakartaToday();
+  const nextMonth = addMonthsClamped(today, 1);
+
+  await openLiabilityForm(page, "utang");
+  await page.getByLabel("Pihak / pemberi pinjaman").fill("Bank Contoh");
+  await page.getByLabel("Judul", { exact: true }).fill("Tagihan dua tab");
+  await page.getByLabel("Total tagihan").fill("250000");
+  await page.getByLabel("Dana diterima").fill("250000");
+  await page.getByLabel("Rekening tujuan").selectOption({ index: 1 });
+  await page.getByLabel("Tanggal pencatatan").fill(today);
+  await page.getByLabel("Tenor (bulan)").fill("1");
+  await page.getByLabel("Jatuh tempo pertama").fill(nextMonth);
+  await page.getByRole("button", { name: "Simpan tagihan" }).click();
+  await expect(
+    page.getByRole("link", { name: /Tagihan dua tab/ }),
+  ).toBeVisible();
+
+  // First tab opens the edit form at Rp250.000 and stays there.
+  await page.getByRole("link", { name: /Tagihan dua tab/ }).click();
+  await page.getByRole("link", { name: "Ubah tagihan" }).click();
+  await expect(page.getByLabel("Total tagihan")).toHaveValue("250.000");
+  const editUrl = page.url();
+
+  // Second tab raises the bill to Rp500.000 and saves.
+  const other = await context.newPage();
+  await other.goto(editUrl);
+  await expect(other.getByLabel("Total tagihan")).toHaveValue("250.000");
+  await other.getByLabel("Total tagihan").fill("500000");
+  await other.getByLabel("Dana diterima").fill("500000");
+  await other.getByRole("button", { name: "Tinjau perubahan" }).click();
+  const otherConfirmation = other.getByRole("dialog", {
+    name: "Konfirmasi perubahan tagihan",
+  });
+  await otherConfirmation
+    .getByRole("button", { name: "Simpan perubahan" })
+    .click();
+  const otherDetail = other.getByRole("region", { name: "Rincian tagihan" });
+  await expect(otherDetail).toContainText("Rp500.000");
+
+  // First tab's live preview now shows the Rp500.000 disbursement, so it
+  // has seen the second tab's revision before it tries to save.
+  await expect(
+    page.getByText("Rp500.000", { exact: true }).first(),
+  ).toBeVisible();
+
+  // First tab changes only the title on its stale draft and confirms.
+  await page.getByLabel("Judul", { exact: true }).fill("Judul tab pertama");
+  await page.getByRole("button", { name: "Tinjau perubahan" }).click();
+  const confirmation = page.getByRole("dialog", {
+    name: "Konfirmasi perubahan tagihan",
+  });
+  await expect(confirmation).toBeVisible();
+  await confirmation.getByRole("button", { name: "Simpan perubahan" }).click();
+
+  await expect(page.getByRole("alert")).toContainText(
+    "Data sudah berubah. Muat ulang sebelum menyimpan kembali.",
+  );
+  await expect(
+    page.getByRole("button", { name: "Muat ulang tagihan" }),
+  ).toBeVisible();
+  await expect(page.getByLabel("Judul", { exact: true })).toHaveValue(
+    "Judul tab pertama",
+  );
+  await expect(page.getByLabel("Total tagihan")).toHaveValue("250.000");
+
+  await expect(otherDetail).toContainText("Rp500.000");
+  await expect(otherDetail).toContainText("Tagihan dua tab");
+  await other.close();
+});
