@@ -3,6 +3,7 @@ import { useProfile } from "../accounts/profile-context";
 import PageTitle from "../PageTitle";
 import { getGoldHoldings } from "./getGoldHoldings";
 import { GoldWeight } from "./holdings";
+import GoldOpenings from "./GoldOpenings";
 
 export default function GoldPage() {
   const { state } = useProfile();
@@ -51,7 +52,8 @@ export default function GoldPage() {
                 </dl>
               </>
             )}
-            <p>Pencatatan saldo awal, beli dan jual emas sedang disiapkan.</p>
+            <GoldOpenings profile={profile} />
+            <p>Pencatatan beli dan jual emas sedang disiapkan.</p>
           </>
         ) : null}
       </section>

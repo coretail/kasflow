@@ -73,7 +73,9 @@ it("keeps a sold-out brand visible with its zero balance", () => {
     status: "ready",
     profile: {
       settings: {},
-      goldOpenings: [{ brand: "ANTAM", weightUnits: 10000 }],
+      goldOpenings: [
+        { id: "a", brand: "ANTAM", weightUnits: 10000, openingCost: null },
+      ],
       transactions: [
         {
           id: "a",
@@ -87,6 +89,9 @@ it("keeps a sold-out brand visible with its zero balance", () => {
   };
   show();
   expect(screen.getByText("Sudah punya emas?")).toBeInTheDocument();
-  expect(screen.getByText("ANTAM")).toBeInTheDocument();
+  expect(screen.getByText("ANTAM", { selector: "dt" })).toBeInTheDocument();
+  expect(
+    screen.getByRole("heading", { name: "ANTAM", level: 3 }),
+  ).toBeInTheDocument();
   expect(screen.getAllByText("0,0000 g")).toHaveLength(2);
 });
