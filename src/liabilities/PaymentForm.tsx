@@ -142,7 +142,13 @@ export function PaymentForm({
 
   useEffect(() => {
     if (hideAmounts) return;
-    const frame = requestAnimationFrame(() => amountField.current?.focus());
+    const frame = requestAnimationFrame(() => {
+      // A pending frame must not steal focus from a field the user already
+      // moved to after this form opened.
+      const active = document.activeElement;
+      if (active instanceof Node && form.current?.contains(active)) return;
+      amountField.current?.focus();
+    });
     return () => cancelAnimationFrame(frame);
   }, [hideAmounts]);
 

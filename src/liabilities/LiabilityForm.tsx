@@ -187,7 +187,13 @@ export function LiabilityForm({
 
   useEffect(() => {
     if (hideAmounts) return;
-    const frame = requestAnimationFrame(() => totalField.current?.focus());
+    const frame = requestAnimationFrame(() => {
+      // A pending frame must not steal focus from a field the user already
+      // moved to after this form opened.
+      const active = document.activeElement;
+      if (active instanceof Node && form.current?.contains(active)) return;
+      totalField.current?.focus();
+    });
     return () => cancelAnimationFrame(frame);
   }, [hideAmounts]);
 
@@ -278,6 +284,9 @@ export function LiabilityForm({
         replace: true,
         state: {
           notice: existing ? "Tagihan diperbarui." : "Tagihan tersimpan.",
+          // A newly created bill lives on the active tab; returning to a
+          // previously opened settled tab would hide it.
+          ...(!existing ? { billsTab: "active" } : {}),
         },
       });
     } catch (failure) {

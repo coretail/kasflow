@@ -268,6 +268,32 @@ it("falls back to the no-due total and then to no active bill", () => {
   ]);
 });
 
+it("keeps exact MAX_SAFE no-due totals and reports overflow instead of rounding", () => {
+  const today = "2027-02-01";
+  const noDueFor = (id: string, amount: number) =>
+    summaryFor(
+      makeLiability({ id, term: 1, totalDue: amount, firstDueDate: null }),
+      [row(1, null, amount)].map((item) => ({ ...item, liabilityId: id })),
+    );
+  const max = Number.MAX_SAFE_INTEGER;
+  const idA = "66666666-6666-4666-8666-666666666666";
+  const idB = "77777777-7777-4777-8777-777777777777";
+
+  // Aggregation landing exactly on the safe bound succeeds exactly.
+  expect(
+    summarizeNextBill([noDueFor(idA, max - 1), noDueFor(idB, 1)], today),
+  ).toEqual({
+    kind: "noDue",
+    total: max,
+    count: 2,
+  });
+
+  // One rupiah past the bound is unavailable, never rounded down or up.
+  expect(
+    summarizeNextBill([noDueFor(idA, max), noDueFor(idB, 2)], today),
+  ).toEqual({ kind: "noDueUnavailable", count: 2 });
+});
+
 it("AC09: a December payment settles a January installment without double counting", () => {
   const liability = makeLiability({ recordedDate: "2026-12-20" });
   const schedule = [row(1, "2027-01-15", 400_000)];

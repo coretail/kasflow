@@ -303,3 +303,58 @@ test("rejects a stale two-tab edit instead of restoring Rp250.000 over Rp500.000
   await expect(otherDetail).toContainText("Tagihan dua tab");
   await other.close();
 });
+
+// Hold requestAnimationFrame callbacks so the deferred autofocus frame
+// only runs after fast typing has put focus into the form.
+test("deferred autofocus does not steal focus from fast-typed party and title after selecting PayLater", async ({
+  page,
+}) => {
+  await setupProfile(page);
+  await page.evaluate(() => {
+    const win = window as unknown as {
+      heldRafCallbacks: FrameRequestCallback[];
+      originalRaf: typeof window.requestAnimationFrame;
+    };
+    win.heldRafCallbacks = [];
+    win.originalRaf = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (callback) => {
+      win.heldRafCallbacks.push(callback);
+      return win.heldRafCallbacks.length;
+    };
+  });
+  await page.getByRole("link", { name: "Tambah catatan" }).click();
+  await page.getByLabel("Jenis transaksi").selectOption("paylater");
+  await expect(page.getByLabel("Jenis kewajiban")).toHaveValue("paylater");
+
+  const party = page.getByLabel("Pihak / pemberi pinjaman");
+  const title = page.getByLabel("Judul", { exact: true });
+  await party.pressSequentially("SPayLater");
+  await title.pressSequentially("Belanja ponsel");
+  await expect(party).toHaveValue("SPayLater");
+  await expect(title).toHaveValue("Belanja ponsel");
+
+  // Release the held frames: the autofocus frame must not steal focus.
+  await page.evaluate(() => {
+    const win = window as unknown as {
+      heldRafCallbacks: FrameRequestCallback[];
+      originalRaf: typeof window.requestAnimationFrame;
+    };
+    window.requestAnimationFrame = win.originalRaf;
+    for (const callback of win.heldRafCallbacks.splice(0)) {
+      callback(performance.now());
+    }
+  });
+  await expect(title).toBeFocused();
+  await expect(party).toHaveValue("SPayLater");
+  await expect(title).toHaveValue("Belanja ponsel");
+
+  const today = jakartaToday();
+  await page.getByLabel("Total tagihan").fill("1200000");
+  await page.getByLabel("Tanggal pencatatan").fill(today);
+  await page.getByLabel("Tenor (bulan)").fill("3");
+  await page.getByLabel("Jatuh tempo pertama").fill(addMonthsClamped(today, 1));
+  await page.getByRole("button", { name: "Simpan tagihan" }).click();
+  await expect(
+    page.getByRole("link", { name: /Belanja ponsel/ }),
+  ).toBeVisible();
+});
