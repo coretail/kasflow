@@ -155,6 +155,10 @@ export function LiabilityForm({
   const navigate = useNavigate();
   const fieldId = useId();
   const [initial] = useState(() => initialDraft(presetKind, existing));
+  // Capture the revision seen when the form opened. `existing` is a live
+  // prop, so using it at commit time would let a stale draft overwrite a
+  // newer contract saved in another tab.
+  const [initialRevision] = useState(() => existing?.liability.revision);
   const [draft, setDraft] = useState(initial);
   const [issues, setIssues] = useState<{
     text: string;
@@ -260,7 +264,7 @@ export function LiabilityForm({
           repo,
           operation.current,
           existing.liability.id,
-          existing.liability.revision,
+          initialRevision ?? existing.liability.revision,
           draft,
           confirmation ?? [],
           commitToday,
