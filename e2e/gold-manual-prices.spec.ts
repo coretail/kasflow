@@ -140,7 +140,7 @@ test("fills, edits, masks, persists, and deletes a custom-brand manual price off
   await expect(
     page.getByRole("heading", { name: "Harga Logam Nusantara" }),
   ).toBeVisible();
-  await expect(page.getByText("Rp2.200.000")).toBeVisible();
+  await expect(row.getByText("Rp2.200.000").first()).toBeVisible();
 
   await page
     .getByRole("button", { name: /Hapus harga manual Logam Nusantara/ })
@@ -162,6 +162,43 @@ test("fills, edits, masks, persists, and deletes a custom-brand manual price off
   expect(afterDelete.openings).toEqual(before.openings);
   await expect(row).toContainText("Belum ada harga.");
 });
+
+for (const viewport of [
+  { label: "desktop", width: 1440, height: 900 },
+  { label: "phone", width: 390, height: 844 },
+]) {
+  test(`protects manual draft across navigation at ${viewport.label} viewport`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(viewport);
+    await setup(page);
+    await createOpening(page, "ANTAM", "1");
+    await page.getByRole("button", { name: "Isi harga manual" }).click();
+    const editor = manualEditor(page);
+    await editor.getByLabel("Buyback (Rp/gram)").fill("2150000");
+
+    await page.getByRole("link", { name: "Riwayat", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Buang perubahan?" });
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: "Batal" }).click();
+    await expect(editor.getByLabel("Buyback (Rp/gram)")).toHaveValue(
+      "2.150.000",
+    );
+
+    await page.getByRole("link", { name: "Beli emas" }).click();
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: "Buang perubahan" }).click();
+    await expect(page).toHaveURL(/\/emas\/baru\?aksi=beli/);
+
+    await page.goBack();
+    await expect(
+      page.getByRole("heading", { name: "Harga acuan manual" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Isi harga manual" }),
+    ).toHaveCount(0);
+  });
+}
 
 test("rejects a stale manual price edit across tabs and keeps the draft", async ({
   page,
@@ -247,6 +284,17 @@ async function openScreenshotPage(
     .selectOption("Logam Nusantara");
   await editor.getByLabel("Buyback (Rp/gram)").fill("2325000");
   await editor.getByRole("button", { name: "Simpan harga manual" }).click();
+  await expect(manualPanel(page).getByRole("status")).toContainText(
+    "Harga manual tersimpan.",
+  );
+
+  await page.getByRole("button", { name: "Isi harga manual" }).click();
+  const antamEditor = manualEditor(page);
+  await antamEditor.getByLabel("Merek", { exact: true }).selectOption("ANTAM");
+  await antamEditor.getByLabel("Buyback (Rp/gram)").fill("2150000");
+  await antamEditor
+    .getByRole("button", { name: "Simpan harga manual" })
+    .click();
   await expect(manualPanel(page).getByRole("status")).toContainText(
     "Harga manual tersimpan.",
   );
