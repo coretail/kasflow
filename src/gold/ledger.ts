@@ -228,6 +228,11 @@ export function goldTransactionInput(
   return value;
 }
 
+export interface GoldTransactionImpact {
+  cash: { accountId: string; before: number; after: number };
+  gold: { brand: string; before: number; after: number };
+}
+
 /** Preview and commit use this same function and the same ordering metadata. */
 export function previewGoldTransaction(
   openings: readonly Opening[],
@@ -274,11 +279,52 @@ export function previewGoldTransaction(
   };
 }
 
+export function goldTransactionImpact(
+  preview: Pick<
+    ReturnType<typeof previewGoldTransaction>,
+    "value" | "cash" | "beforeGold" | "afterGold"
+  >,
+): GoldTransactionImpact {
+  const brand = preview.value.gold.brand;
+  return {
+    cash: {
+      accountId: preview.cash.accountId,
+      before: preview.cash.before,
+      after: preview.cash.after,
+    },
+    gold: {
+      brand,
+      before: preview.beforeGold.byBrand.get(brand) ?? 0,
+      after: preview.afterGold.byBrand.get(brand) ?? 0,
+    },
+  };
+}
+
+export function goldTransactionImpactsMatch(
+  approved: GoldTransactionImpact,
+  latest: GoldTransactionImpact,
+) {
+  return (
+    approved.cash.accountId === latest.cash.accountId &&
+    approved.cash.before === latest.cash.before &&
+    approved.cash.after === latest.cash.after &&
+    approved.gold.brand === latest.gold.brand &&
+    approved.gold.before === latest.gold.before &&
+    approved.gold.after === latest.gold.after
+  );
+}
+
+export interface GoldTransactionCommitOptions {
+  id?: string;
+  approved?: GoldTransactionImpact;
+}
+
 export function createGoldTransaction(
   repo: LocalRepository,
   operationId: string,
   draft: GoldTransactionDraft,
   today: string,
+  options: GoldTransactionCommitOptions = {},
 ) {
   return repo.commitWith(
     operationId,
@@ -298,9 +344,42 @@ export function createGoldTransaction(
         settings[0].startDate,
         today,
         draft,
-        { id: crypto.randomUUID(), createdAt: now },
+        { id: options.id ?? crypto.randomUUID(), createdAt: now },
       );
+      if (
+        options.approved &&
+        !goldTransactionImpactsMatch(
+          options.approved,
+          goldTransactionImpact(result),
+        )
+      ) {
+        throw new StorageError("balance-changed");
+      }
       return [{ kind: "create", store: "transactions", value: result.value }];
     },
+  );
+}
+
+export async function latestGoldTransactionPreview(
+  repo: LocalRepository,
+  draft: GoldTransactionDraft,
+  today: string,
+  identity: { id: string; createdAt: string },
+) {
+  const [settings, accounts, openings, rows] = await Promise.all([
+    repo.list("settings"),
+    repo.list("accounts"),
+    repo.list("goldOpenings"),
+    repo.list("transactions"),
+  ]);
+  if (!settings[0]) throw new StorageError("profile-required");
+  return previewGoldTransaction(
+    openings,
+    rows,
+    accounts,
+    settings[0].startDate,
+    today,
+    draft,
+    identity,
   );
 }

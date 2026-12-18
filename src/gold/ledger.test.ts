@@ -10,6 +10,7 @@ import {
   createGoldOpening,
   createGoldTransaction,
   goldBalances,
+  goldTransactionImpact,
   goldTransactionInput,
   previewGoldTransaction,
 } from "./ledger";
@@ -310,4 +311,163 @@ it("serializes simultaneous duplicate clicks and rolls back a failed write", asy
     ),
   ).toBe("committed");
   expect(await repo.list("transactions")).toHaveLength(2);
+});
+
+it("rejects stale purchase previews across connections without partial writes and allows reviewed retry", async () => {
+  const { repo, connect, accountId } = await setup();
+  const purchase = {
+    ...draft(accountId, "gold_buy"),
+    weight: "1",
+    pricePerGram: "2.000.000",
+    notes: "",
+  };
+  const initial = await readProfile(repo, today);
+  const firstId = crypto.randomUUID();
+  const preview = previewGoldTransaction(
+    initial.goldOpenings,
+    initial.transactions,
+    initial.accounts,
+    initial.settings!.startDate,
+    today,
+    purchase,
+    { id: firstId, createdAt: new Date().toISOString() },
+  );
+  const approved = goldTransactionImpact(preview);
+  expect(approved).toEqual({
+    cash: { accountId, before: 2_000_000, after: 0 },
+    gold: { brand: "ANTAM", before: 0, after: 10000 },
+  });
+  await createGoldTransaction(connect(), crypto.randomUUID(), purchase, today, {
+    id: firstId,
+    approved,
+  });
+  await expect(
+    createGoldTransaction(repo, crypto.randomUUID(), purchase, today, {
+      id: crypto.randomUUID(),
+      approved,
+    }),
+  ).rejects.toMatchObject({ code: "balance-changed" });
+  expect((await readProfile(connect(), today)).transactions).toHaveLength(1);
+
+  const latestState = await readProfile(repo, today);
+  const secondId = crypto.randomUUID();
+  const latest = previewGoldTransaction(
+    latestState.goldOpenings,
+    latestState.transactions,
+    latestState.accounts,
+    latestState.settings!.startDate,
+    today,
+    purchase,
+    { id: secondId, createdAt: new Date().toISOString() },
+  );
+  expect(latest.cash).toMatchObject({
+    before: 0,
+    after: -2_000_000,
+    negative: true,
+  });
+  expect(latest.afterGold.byBrand.get("ANTAM")).toBe(20000);
+  const operation = crypto.randomUUID();
+  const results = await Promise.all([
+    createGoldTransaction(repo, operation, purchase, today, {
+      id: secondId,
+      approved: goldTransactionImpact(latest),
+    }),
+    createGoldTransaction(connect(), operation, purchase, today, {
+      id: secondId,
+      approved: goldTransactionImpact(latest),
+    }),
+  ]);
+  expect(results.sort()).toEqual(["already-committed", "committed"]);
+  const final = await readProfile(connect(), today);
+  expect(final.transactions).toHaveLength(2);
+  expect(final.balances.total).toBe(-2_000_000);
+  expect(
+    goldBalances(final.goldOpenings, final.transactions).byBrand.get("ANTAM"),
+  ).toBe(20000);
+});
+
+it("rejects stale sale previews when another connection changes or exhausts brand stock", async () => {
+  const { repo, connect, accountId } = await setup();
+  await createGoldOpening(repo, crypto.randomUUID(), {
+    brand: "ANTAM",
+    weight: "1",
+    openingCost: "",
+  });
+  const initial = await readProfile(repo, today);
+  const sale = {
+    ...draft(accountId, "gold_sell"),
+    weight: "0,25",
+    notes: "",
+  };
+  const approved = goldTransactionImpact(
+    previewGoldTransaction(
+      initial.goldOpenings,
+      initial.transactions,
+      initial.accounts,
+      initial.settings!.startDate,
+      today,
+      sale,
+      { id: crypto.randomUUID(), createdAt: new Date().toISOString() },
+    ),
+  );
+  await createGoldTransaction(
+    connect(),
+    crypto.randomUUID(),
+    { ...draft(accountId, "gold_buy"), weight: "0,5", notes: "" },
+    today,
+  );
+  await expect(
+    createGoldTransaction(repo, crypto.randomUUID(), sale, today, { approved }),
+  ).rejects.toMatchObject({ code: "balance-changed" });
+  expect((await readProfile(connect(), today)).transactions).toHaveLength(1);
+
+  const second = await setup();
+  await createGoldOpening(second.repo, crypto.randomUUID(), {
+    brand: "ANTAM",
+    weight: "1",
+    openingCost: "",
+  });
+  const beforeOtherSale = await readProfile(second.repo, today);
+  const laterSale = {
+    ...draft(second.accountId, "gold_sell"),
+    weight: "0,75",
+    date: "2026-12-15",
+    notes: "",
+  };
+  const stale = goldTransactionImpact(
+    previewGoldTransaction(
+      beforeOtherSale.goldOpenings,
+      beforeOtherSale.transactions,
+      beforeOtherSale.accounts,
+      beforeOtherSale.settings!.startDate,
+      today,
+      laterSale,
+      { id: crypto.randomUUID(), createdAt: new Date().toISOString() },
+    ),
+  );
+  await createGoldTransaction(
+    second.connect(),
+    crypto.randomUUID(),
+    {
+      ...draft(second.accountId, "gold_sell"),
+      weight: "0,5",
+      date: "2026-12-14",
+      notes: "",
+    },
+    today,
+  );
+  await expect(
+    createGoldTransaction(second.repo, crypto.randomUUID(), laterSale, today, {
+      approved: stale,
+    }),
+  ).rejects.toMatchObject({
+    field: "weight",
+    brand: "ANTAM",
+    date: "2026-12-15",
+  });
+  const after = await readProfile(second.connect(), today);
+  expect(after.transactions).toHaveLength(1);
+  expect(
+    goldBalances(after.goldOpenings, after.transactions).byBrand.get("ANTAM"),
+  ).toBe(5000);
 });

@@ -43,8 +43,11 @@ import {
   createGoldTransaction,
   goldBalances,
   GoldInputError,
+  goldTransactionImpact,
+  latestGoldTransactionPreview,
   previewGoldTransaction,
   type GoldTransactionDraft,
+  type GoldTransactionImpact,
 } from "./ledger";
 
 type FormDraft = GoldTransactionDraft & { customBrand: string };
@@ -53,6 +56,36 @@ const previewIdentity = {
   id: "ffffffff-ffff-4fff-8fff-ffffffffffff",
   createdAt: "9999-12-31T23:59:59.999Z",
 };
+type TransactionPreview = ReturnType<typeof previewGoldTransaction>;
+
+function TransactionImpact({ preview }: { preview: TransactionPreview }) {
+  return (
+    <dl className="cash-impacts">
+      <div>
+        <dt>Saldo kas rekening</dt>
+        <dd>
+          Sebelum <Nominal value={preview.cash.before} /> Setelah{" "}
+          <Nominal value={preview.cash.after} />
+        </dd>
+      </div>
+      <div>
+        <dt>Saldo {preview.value.gold.brand}</dt>
+        <dd>
+          Sebelum{" "}
+          <GoldWeight
+            units={
+              preview.beforeGold.byBrand.get(preview.value.gold.brand) ?? 0
+            }
+          />{" "}
+          Setelah{" "}
+          <GoldWeight
+            units={preview.afterGold.byBrand.get(preview.value.gold.brand) ?? 0}
+          />
+        </dd>
+      </div>
+    </dl>
+  );
+}
 
 function GoldTransactionForm({
   profile,
@@ -103,6 +136,8 @@ function GoldTransactionForm({
     code?: string;
   }>();
   const [approved, setApproved] = useState<GoldCorrectionImpact>();
+  const [changedCreate, setChangedCreate] = useState<TransactionPreview>();
+  const [reviewOpen, setReviewOpen] = useState(false);
   const [reloadConfirm, setReloadConfirm] = useState(false);
   const [pending, setPending] = useState(false);
   const form = useRef<HTMLFormElement>(null);
@@ -145,6 +180,8 @@ function GoldTransactionForm({
     operation.current = null;
     setIssues(undefined);
     setApproved(undefined);
+    setChangedCreate(undefined);
+    setReviewOpen(false);
     setDraft((current) => ({ ...current, [field]: value }));
   }
 
@@ -223,12 +260,14 @@ function GoldTransactionForm({
     previewFailure.date
       ? previewFailure.message
       : "";
+  const shownPreview = changedCreate ?? preview;
 
-  async function save(confirmed?: GoldCorrectionImpact) {
+  async function save(
+    confirmed?: GoldCorrectionImpact,
+    createApproved?: GoldTransactionImpact,
+  ) {
     if (saving.current || hideAmounts) return;
     setIssues(undefined);
-    saving.current = true;
-    setPending(true);
     try {
       const now = todayInJakarta(new Date());
       if (existing && !confirmed) {
@@ -251,16 +290,27 @@ function GoldTransactionForm({
         setApproved(result.impact);
         return;
       }
-      if (!existing)
-        previewGoldTransaction(
-          profile.goldOpenings,
-          profile.transactions,
-          profile.accounts,
-          profile.settings!.startDate,
-          now,
-          data,
-          previewIdentity,
-        );
+      if (!existing && changedCreate && !createApproved) {
+        setReviewOpen(true);
+        return;
+      }
+      let impact = createApproved;
+      if (!existing && !impact) {
+        const visible =
+          preview ??
+          previewGoldTransaction(
+            profile.goldOpenings,
+            profile.transactions,
+            profile.accounts,
+            profile.settings!.startDate,
+            now,
+            data,
+            previewIdentity,
+          );
+        impact = goldTransactionImpact(visible);
+      }
+      saving.current = true;
+      setPending(true);
       operation.current ??= crypto.randomUUID();
       if (existing && confirmed)
         await commitGoldCorrection(
@@ -276,7 +326,10 @@ function GoldTransactionForm({
           confirmed,
           now,
         );
-      else await createGoldTransaction(repo, operation.current, data, now);
+      else if (impact)
+        await createGoldTransaction(repo, operation.current, data, now, {
+          approved: impact,
+        });
       allowExit.current = true;
       void navigate(existing ? `${base}/${existing.id}` : "/emas", {
         replace: true,
@@ -285,6 +338,33 @@ function GoldTransactionForm({
     } catch (failure) {
       const error = asStorageError(failure);
       setApproved(undefined);
+      if (!existing && error.code === "balance-changed") {
+        try {
+          const latest = await latestGoldTransactionPreview(
+            repo,
+            data,
+            todayInJakarta(new Date()),
+            previewIdentity,
+          );
+          setChangedCreate(latest);
+          setReviewOpen(true);
+          setIssues({ text: error.message, code: error.code });
+        } catch (refreshFailure) {
+          const refreshError = asStorageError(refreshFailure);
+          setChangedCreate(undefined);
+          setReviewOpen(false);
+          setIssues({
+            text: refreshError.message,
+            code: refreshError.code,
+            field:
+              refreshFailure instanceof GoldInputError
+                ? (refreshFailure.field as Field)
+                : undefined,
+          });
+        }
+        return;
+      }
+      if (!existing) setReviewOpen(false);
       setIssues({
         text: error.message,
         code: error.code,
@@ -511,42 +591,14 @@ function GoldTransactionForm({
               {draft.kind === "gold_buy" ? "Total debit" : "Total kredit"}{" "}
               <Nominal value={total} />
             </p>
-            {preview && (
-              <dl className="cash-impacts">
-                <div>
-                  <dt>Saldo kas rekening</dt>
-                  <dd>
-                    Sebelum <Nominal value={preview.cash.before} /> Setelah{" "}
-                    <Nominal value={preview.cash.after} />
-                  </dd>
-                </div>
-                <div>
-                  <dt>Saldo {preview.value.gold.brand}</dt>
-                  <dd>
-                    Sebelum{" "}
-                    <GoldWeight
-                      units={
-                        preview.beforeGold.byBrand.get(
-                          preview.value.gold.brand,
-                        ) ?? 0
-                      }
-                    />{" "}
-                    Setelah{" "}
-                    <GoldWeight
-                      units={
-                        preview.afterGold.byBrand.get(
-                          preview.value.gold.brand,
-                        ) ?? 0
-                      }
-                    />
-                  </dd>
-                </div>
-              </dl>
+            {changedCreate && (
+              <p role="status">Pratinjau terbaru dari data tersimpan.</p>
             )}
+            {shownPreview && <TransactionImpact preview={shownPreview} />}
             {correction && (
               <GoldImpact impact={correction.impact} profile={profile} />
             )}
-            {preview?.cash.negative && (
+            {shownPreview?.cash.negative && (
               <p>Saldo kas rekening akan negatif. Anda tetap bisa menyimpan.</p>
             )}
             {deficit && issues?.field !== "weight" && (
@@ -606,6 +658,22 @@ function GoldTransactionForm({
           onConfirm={() => void save(approved)}
         >
           <GoldImpact impact={approved} profile={profile} />
+        </ConfirmDialog>
+      )}
+      {reviewOpen && changedCreate && !hideAmounts && (
+        <ConfirmDialog
+          title="Saldo berubah sejak pratinjau"
+          action="Simpan dengan dampak terbaru"
+          pending={pending}
+          onCancel={() => setReviewOpen(false)}
+          onConfirm={() =>
+            void save(undefined, goldTransactionImpact(changedCreate))
+          }
+        >
+          <TransactionImpact preview={changedCreate} />
+          {changedCreate.cash.negative && (
+            <p>Saldo kas rekening akan negatif. Anda tetap bisa menyimpan.</p>
+          )}
         </ConfirmDialog>
       )}
       {reloadConfirm && !hideAmounts && existing && (
