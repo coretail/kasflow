@@ -10,6 +10,17 @@ let state: ProfileState;
 vi.mock("../accounts/profile-context", () => ({
   useProfile: () => ({ state }),
 }));
+vi.mock("./gold-price-context", () => ({
+  useGoldPrices: () => ({
+    state: {
+      status: "ready",
+      snapshot: { points: [], generatedAt: null },
+    },
+    refreshStatus: "idle",
+    refreshError: null,
+    refresh: vi.fn(),
+  }),
+}));
 
 afterEach(() => localStorage.clear());
 

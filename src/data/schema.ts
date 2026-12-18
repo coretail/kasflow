@@ -110,6 +110,12 @@ export const entitySchemas = {
     weightUnits: amount,
     openingCost: amount.nullable(),
   }),
+  goldManualPrices: z.strictObject({
+    ...metadata,
+    brand: goldBrand,
+    publishedDate: calendarDate,
+    buybackPerGram: amount,
+  }),
   accounts: z.strictObject({
     ...metadata,
     name,

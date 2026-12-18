@@ -4,6 +4,7 @@ import { useProfile } from "../accounts/profile-context";
 import PageTitle from "../PageTitle";
 import { getGoldHoldings } from "./getGoldHoldings";
 import { GoldWeight } from "./holdings";
+import GoldManualPrices from "./GoldManualPrices";
 import GoldOpenings from "./GoldOpenings";
 import GoldHistory from "./GoldHistory";
 
@@ -144,7 +145,14 @@ export default function GoldPage() {
           ) : null}
         </section>
         {profile?.settings && holdings && (
-          <GoldHistory profile={profile} detailOpen={detailOpen} />
+          <>
+            <GoldManualPrices
+              profile={profile}
+              heldBrands={[...holdings.byBrand.keys()]}
+              detailOpen={detailOpen}
+            />
+            <GoldHistory profile={profile} detailOpen={detailOpen} />
+          </>
         )}
       </div>
       {detailOpen && <div className="history-detail-pane">{outlet}</div>}

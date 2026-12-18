@@ -59,3 +59,5 @@ Diperiksa kembali: 18 Desember 2026. Karena belum ada sumber dengan hak pengguna
 | 17 Desember 2026 | Galeri 24 dan Emas API ID | Tidak ada pengambilan otomatis; layanan berjalan dengan fixture | Tertunda |
 
 Hasil uji fixture bukan bukti kesesuaian dengan sumber nyata. Bukti dua tanggal publikasi berbeda tetap ditandai tertunda sampai ada izin sumber dan lingkungan preview terpisah.
+
+Status C4: belum ada sumber nyata yang diintegrasikan dan belum ada URL preview publik. Layanan tetap berjalan dengan fixture, cache lokal, dan harga manual pribadi; bukti perbandingan dua tanggal publikasi masih tertunda.

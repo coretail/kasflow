@@ -159,9 +159,9 @@ export function createGoldPriceJob({
             });
           }
 
-        let points: readonly unknown[] = [];
-        let sourceFailures: readonly GoldPriceSourceFailure[];
-        let quota: GoldPriceQuota | null = null;
+          let points: readonly unknown[] = [];
+          let sourceFailures: readonly GoldPriceSourceFailure[];
+          let quota: GoldPriceQuota | null = null;
           try {
             const result = await adapter.fetchPrices({
               brands: requestedBrands,

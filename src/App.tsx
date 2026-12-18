@@ -28,8 +28,8 @@ import {
 export default function App() {
   return (
     <PreferencesProvider>
-      <ProfileProvider>
-        <GoldPriceProvider>
+      <GoldPriceProvider>
+        <ProfileProvider>
           <Routes>
             <Route element={<AppShell />}>
               <Route index element={<HomePage />} />
@@ -69,8 +69,8 @@ export default function App() {
               />
             </Route>
           </Routes>
-        </GoldPriceProvider>
-      </ProfileProvider>
+        </ProfileProvider>
+      </GoldPriceProvider>
     </PreferencesProvider>
   );
 }
