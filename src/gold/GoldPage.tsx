@@ -1,4 +1,10 @@
-import { useEffect, useRef, type MouseEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type MouseEvent,
+} from "react";
 import { Link, useLocation, useOutlet } from "react-router";
 import { useProfile } from "../accounts/profile-context";
 import PageTitle from "../PageTitle";
@@ -26,6 +32,19 @@ export default function GoldPage() {
   const returnPoint = useRef<{ y: number; action: "beli" | "jual" } | null>(
     null,
   );
+  const [activeEditor, setActiveEditor] = useState<"opening" | "manual" | null>(
+    null,
+  );
+  const setOpeningActive = useCallback((active: boolean) => {
+    setActiveEditor((current) =>
+      active ? "opening" : current === "opening" ? null : current,
+    );
+  }, []);
+  const setManualActive = useCallback((active: boolean) => {
+    setActiveEditor((current) =>
+      active ? "manual" : current === "manual" ? null : current,
+    );
+  }, []);
 
   useEffect(() => {
     if (!onNewForm || !returnPoint.current) return;
@@ -140,6 +159,8 @@ export default function GoldPage() {
                 key={detailOpen ? "detail" : "list"}
                 profile={profile}
                 detailOpen={detailOpen}
+                blockedByOtherEditor={activeEditor === "manual"}
+                onEditorActiveChange={setOpeningActive}
               />
             </>
           ) : null}
@@ -147,9 +168,12 @@ export default function GoldPage() {
         {profile?.settings && holdings && (
           <>
             <GoldManualPrices
+              key={detailOpen ? "detail" : "list"}
               profile={profile}
               heldBrands={[...holdings.byBrand.keys()]}
               detailOpen={detailOpen}
+              blockedByOtherEditor={activeEditor === "opening"}
+              onEditorActiveChange={setManualActive}
             />
             <GoldHistory profile={profile} detailOpen={detailOpen} />
           </>

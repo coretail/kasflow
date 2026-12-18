@@ -1,10 +1,12 @@
 import {
+  useEffect,
   useId,
   useLayoutEffect,
   useRef,
   useState,
   type FormEvent,
 } from "react";
+import { useBeforeUnload, useBlocker } from "react-router";
 import type { Profile } from "../accounts/accounts";
 import { useProfile } from "../accounts/profile-context";
 import { asStorageError } from "../data/storage-error";
@@ -91,6 +93,12 @@ function ManualPriceEditor({
   const requestFocus = useCommitFocus();
   const focusField = useRef<string | null>(null);
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial);
+  const blocker = useBlocker(
+    () => !allowExit.current && (dirty || saving.current),
+  );
+  useBeforeUnload((event) => {
+    if (!allowExit.current && (dirty || saving.current)) event.preventDefault();
+  });
 
   useLayoutEffect(() => {
     heading.current?.focus();
@@ -312,15 +320,23 @@ function ManualPriceEditor({
           </div>
         </form>
       )}
-      {discard && (
+      {(discard || blocker.state === "blocked") && (
         <ConfirmDialog
           title="Buang perubahan?"
           action="Buang perubahan"
-          onCancel={() => setDiscard(false)}
+          onCancel={() => {
+            setDiscard(false);
+            if (blocker.state === "blocked") blocker.reset();
+          }}
           onConfirm={() => {
             allowExit.current = true;
             setDiscard(false);
-            onCancel();
+            if (blocker.state === "blocked") {
+              blocker.proceed();
+              onCancel();
+            } else {
+              onCancel();
+            }
           }}
         >
           <p>Isian yang belum disimpan akan hilang.</p>
@@ -371,10 +387,14 @@ export default function GoldManualPrices({
   profile,
   heldBrands,
   detailOpen = false,
+  blockedByOtherEditor = false,
+  onEditorActiveChange,
 }: {
   profile: Profile;
   heldBrands: readonly string[];
   detailOpen?: boolean;
+  blockedByOtherEditor?: boolean;
+  onEditorActiveChange?: (active: boolean) => void;
 }) {
   const { repo } = useProfile();
   const { hideAmounts } = usePreferences();
@@ -401,6 +421,13 @@ export default function GoldManualPrices({
   const [pending, setPending] = useState(false);
   const saving = useRef(false);
   const operation = useRef<string | null>(null);
+  const editing = Boolean(editor);
+
+  useEffect(() => {
+    if (!editing) return;
+    onEditorActiveChange?.(true);
+    return () => onEditorActiveChange?.(false);
+  }, [editing, onEditorActiveChange]);
 
   function startAdd() {
     const target =
@@ -480,7 +507,9 @@ export default function GoldManualPrices({
                     <button
                       className="control"
                       type="button"
-                      disabled={Boolean(editor) || detailOpen}
+                      disabled={
+                        Boolean(editor) || detailOpen || blockedByOtherEditor
+                      }
                       onClick={() => {
                         setNotice("");
                         setError("");
@@ -493,7 +522,9 @@ export default function GoldManualPrices({
                     <button
                       className="control"
                       type="button"
-                      disabled={Boolean(editor) || detailOpen}
+                      disabled={
+                        Boolean(editor) || detailOpen || blockedByOtherEditor
+                      }
                       onClick={() => {
                         setNotice("");
                         setError("");
@@ -530,7 +561,12 @@ export default function GoldManualPrices({
         );
       })}
       {!editor && !detailOpen && !hideAmounts && needsManual && (
-        <button type="button" className="control" onClick={startAdd}>
+        <button
+          type="button"
+          className="control"
+          disabled={blockedByOtherEditor}
+          onClick={startAdd}
+        >
           Isi harga manual
         </button>
       )}

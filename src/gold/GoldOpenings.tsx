@@ -1,4 +1,5 @@
 import {
+  useEffect,
   useId,
   useLayoutEffect,
   useRef,
@@ -499,9 +500,13 @@ function OpeningEditor({
 export default function GoldOpenings({
   profile,
   detailOpen = false,
+  blockedByOtherEditor = false,
+  onEditorActiveChange,
 }: {
   profile: Profile;
   detailOpen?: boolean;
+  blockedByOtherEditor?: boolean;
+  onEditorActiveChange?: (active: boolean) => void;
 }) {
   const { repo } = useProfile();
   const { hideAmounts } = usePreferences();
@@ -515,6 +520,13 @@ export default function GoldOpenings({
   const [pending, setPending] = useState(false);
   const saving = useRef(false);
   const operation = useRef<string | null>(null);
+  const editing = Boolean(editor);
+
+  useEffect(() => {
+    if (!editing) return;
+    onEditorActiveChange?.(true);
+    return () => onEditorActiveChange?.(false);
+  }, [editing, onEditorActiveChange]);
 
   function startDelete(opening: Opening) {
     setError("");
@@ -593,7 +605,7 @@ export default function GoldOpenings({
               <button
                 className="control"
                 type="button"
-                disabled={Boolean(editor) || detailOpen}
+                disabled={Boolean(editor) || detailOpen || blockedByOtherEditor}
                 onClick={() => {
                   setNotice("");
                   setError("");
@@ -609,7 +621,9 @@ export default function GoldOpenings({
                 <button
                   className="control"
                   type="button"
-                  disabled={Boolean(editor) || detailOpen}
+                  disabled={
+                    Boolean(editor) || detailOpen || blockedByOtherEditor
+                  }
                   onClick={() => {
                     setNotice("");
                     setError("");
@@ -623,7 +637,7 @@ export default function GoldOpenings({
               <button
                 className="control"
                 type="button"
-                disabled={Boolean(editor) || detailOpen}
+                disabled={Boolean(editor) || detailOpen || blockedByOtherEditor}
                 onClick={() => startDelete(row)}
               >
                 Hapus saldo awal <span className="sr-only">{row.brand}</span>
@@ -636,7 +650,7 @@ export default function GoldOpenings({
         <button
           type="button"
           className="control"
-          disabled={detailOpen}
+          disabled={detailOpen || blockedByOtherEditor}
           onClick={() => {
             setNotice("");
             setError("");

@@ -5,9 +5,11 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 import { useCallback, useMemo, useState } from "react";
+import { createMemoryRouter, Link, RouterProvider } from "react-router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Profile } from "../accounts/accounts";
 import { readProfile, startProfile } from "../accounts/accounts";
@@ -23,7 +25,7 @@ import PreferencesProvider from "../preferences/PreferencesProvider";
 import { GoldPriceContext } from "./gold-price-context";
 import GoldManualPrices from "./GoldManualPrices";
 import { createGoldOpening } from "./ledger";
-import { updateGoldManualPrice } from "./manual-prices";
+import { createGoldManualPrice, updateGoldManualPrice } from "./manual-prices";
 
 const today = "2026-12-18";
 const autoPoints: GoldPricePoint[] = [
@@ -58,25 +60,35 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function PrivacyToggle() {
-  const { toggleAmounts } = usePreferences();
+function PreferenceControls() {
+  const { toggleAmounts, setTheme } = usePreferences();
   return (
-    <button type="button" onClick={toggleAmounts}>
-      Alihkan privasi
-    </button>
+    <>
+      <button type="button" onClick={toggleAmounts}>
+        Alihkan privasi
+      </button>
+      <button type="button" onClick={() => setTheme("dark")}>
+        Tema gelap
+      </button>
+    </>
   );
 }
 
 function Harness({
   baseRepo,
   points,
+  updatedPoints,
   initialProfile,
+  commitGate,
 }: {
   baseRepo: ReturnType<typeof createLocalRepository>;
   points: GoldPricePoint[];
+  updatedPoints?: GoldPricePoint[];
   initialProfile: Profile;
+  commitGate?: Promise<void>;
 }) {
   const [profile, setProfile] = useState<Profile>(initialProfile);
+  const [automaticPoints, setAutomaticPoints] = useState(points);
   const load = useCallback(async () => {
     setProfile(await readProfile(baseRepo, today));
   }, [baseRepo]);
@@ -84,17 +96,19 @@ function Harness({
     () => ({
       ...baseRepo,
       commit: async (operationId, changes) => {
+        if (commitGate) await commitGate;
         const result = await baseRepo.commit(operationId, changes);
         await load();
         return result;
       },
       commitWith: async (operationId, stores, plan) => {
+        if (commitGate) await commitGate;
         const result = await baseRepo.commitWith(operationId, stores, plan);
         await load();
         return result;
       },
     }),
-    [baseRepo, load],
+    [baseRepo, commitGate, load],
   );
   if (!profile) return <p>memuat</p>;
   return (
@@ -109,14 +123,33 @@ function Harness({
         value={{
           state: {
             status: "ready",
-            snapshot: { points, generatedAt: "2026-12-18T03:00:00.000Z" },
+            snapshot: {
+              points: automaticPoints,
+              generatedAt: "2026-12-18T03:00:00.000Z",
+            },
           },
           refreshStatus: "idle",
           refreshError: null,
           refresh: async () => ({ status: "offline" }),
         }}
       >
-        <PrivacyToggle />
+        <PreferenceControls />
+        <button type="button" onClick={() => void load()}>
+          Segarkan profil
+        </button>
+        <button
+          type="button"
+          onClick={() => setAutomaticPoints(updatedPoints ?? automaticPoints)}
+        >
+          Ganti harga otomatis
+        </button>
+        <nav aria-label="Navigasi uji">
+          <Link to="/">Beranda</Link>
+          <Link to="/riwayat">Riwayat</Link>
+          <Link to="/emas/baru?aksi=beli">Beli emas</Link>
+          <Link to="/emas/baru?aksi=jual">Jual emas</Link>
+          <Link to="/emas/trx-1">Detail emas</Link>
+        </nav>
         <GoldManualPrices
           profile={profile}
           heldBrands={["ANTAM", "Logam Nusantara"]}
@@ -126,7 +159,25 @@ function Harness({
   );
 }
 
-async function setup(points: GoldPricePoint[] = autoPoints) {
+async function setup({
+  points = autoPoints,
+  updatedPoints,
+  initialEntries = ["/emas"],
+  initialIndex = initialEntries.length - 1,
+  commitGate,
+  manuals = [],
+}: {
+  points?: GoldPricePoint[];
+  updatedPoints?: GoldPricePoint[];
+  initialEntries?: string[];
+  initialIndex?: number;
+  commitGate?: Promise<void>;
+  manuals?: Array<{
+    brand: string;
+    publishedDate: string;
+    buybackPerGram: string;
+  }>;
+} = {}) {
   const indexedDB = new IDBFactory();
   const db = createDatabase("manual-price-ui-test", {
     indexedDB,
@@ -154,14 +205,34 @@ async function setup(points: GoldPricePoint[] = autoPoints) {
     weight: "0,5",
     openingCost: "1000000",
   });
+  for (const manual of manuals) {
+    await createGoldManualPrice(repo, crypto.randomUUID(), manual, today);
+  }
   const initialProfile = await readProfile(repo, today);
+  const router = createMemoryRouter(
+    [
+      {
+        path: "/emas",
+        element: (
+          <Harness
+            baseRepo={repo}
+            points={points}
+            updatedPoints={updatedPoints}
+            initialProfile={initialProfile}
+            commitGate={commitGate}
+          />
+        ),
+      },
+      { path: "/", element: <p>Beranda tujuan</p> },
+      { path: "/riwayat", element: <p>Riwayat tujuan</p> },
+      { path: "/emas/baru", element: <p>Form emas tujuan</p> },
+      { path: "/emas/:id", element: <p>Detail emas tujuan</p> },
+    ],
+    { initialEntries, initialIndex },
+  );
   render(
     <PreferencesProvider>
-      <Harness
-        baseRepo={repo}
-        points={points}
-        initialProfile={initialProfile}
-      />
+      <RouterProvider router={router} />
     </PreferencesProvider>,
   );
   await waitFor(() =>
@@ -169,7 +240,14 @@ async function setup(points: GoldPricePoint[] = autoPoints) {
       screen.getByRole("heading", { name: "Harga acuan manual" }),
     ).toBeInTheDocument(),
   );
-  return { repo, indexedDB };
+  return { repo, indexedDB, db, router };
+}
+
+function fillDraft(value = "2150000") {
+  fireEvent.click(screen.getByRole("button", { name: "Isi harga manual" }));
+  fireEvent.change(screen.getByLabelText("Buyback (Rp/gram)"), {
+    target: { value },
+  });
 }
 
 it("fills, masks, edits, and deletes a custom-brand manual price", async () => {
@@ -248,13 +326,10 @@ it("fills, masks, edits, and deletes a custom-brand manual price", async () => {
 });
 
 it("shows automatic priority on the same date and preserves draft on a stale edit", async () => {
-  const { repo, indexedDB } = await setup(autoPoints);
-  fireEvent.click(screen.getByRole("button", { name: "Isi harga manual" }));
+  const { repo, indexedDB } = await setup({ points: autoPoints });
+  fillDraft();
   fireEvent.change(screen.getByLabelText("Merek", { exact: true }), {
     target: { value: "ANTAM" },
-  });
-  fireEvent.change(screen.getByLabelText("Buyback (Rp/gram)"), {
-    target: { value: "2150000" },
   });
   fireEvent.click(screen.getByRole("button", { name: "Simpan harga manual" }));
   await waitFor(() =>
@@ -312,4 +387,233 @@ it("shows automatic priority on the same date and preserves draft on a stale edi
   await waitFor(() =>
     expect(screen.getByLabelText("Buyback (Rp/gram)")).toHaveValue("2.300.000"),
   );
+});
+
+it("closes an unchanged draft without confirmation", async () => {
+  await setup();
+  fireEvent.click(screen.getByRole("button", { name: "Isi harga manual" }));
+  fireEvent.click(screen.getByRole("button", { name: "Batal" }));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("heading", { name: "Isi harga manual" }),
+  ).not.toBeInTheDocument();
+});
+
+it("protects dirty drafts from navigation and does not restore discarded drafts", async () => {
+  const { router } = await setup();
+  fillDraft();
+  const beforeUnload = new Event("beforeunload", { cancelable: true });
+  window.dispatchEvent(beforeUnload);
+  expect(beforeUnload.defaultPrevented).toBe(true);
+
+  fireEvent.click(screen.getByRole("link", { name: "Beranda" }));
+  const dialog = screen.getByRole("dialog", { name: "Buang perubahan?" });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Batal" }));
+  expect(screen.getByLabelText("Buyback (Rp/gram)")).toHaveValue("2.150.000");
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("link", { name: "Riwayat" }));
+  const discard = screen.getByRole("dialog", { name: "Buang perubahan?" });
+  fireEvent.click(
+    within(discard).getByRole("button", { name: "Buang perubahan" }),
+  );
+  await waitFor(() =>
+    expect(screen.getByText("Riwayat tujuan")).toBeInTheDocument(),
+  );
+  await act(async () => {
+    await router.navigate("/emas");
+  });
+  await waitFor(() =>
+    expect(
+      screen.getByRole("heading", { name: "Harga acuan manual" }),
+    ).toBeInTheDocument(),
+  );
+  expect(
+    screen.queryByRole("heading", { name: "Isi harga manual" }),
+  ).not.toBeInTheDocument();
+});
+
+it.each([
+  ["Beranda", "Beranda tujuan"],
+  ["Riwayat", "Riwayat tujuan"],
+  ["Beli emas", "Form emas tujuan"],
+  ["Jual emas", "Form emas tujuan"],
+  ["Detail emas", "Detail emas tujuan"],
+])(
+  "guards add draft against navigation to %s",
+  async (linkName, destination) => {
+    const { router } = await setup();
+    fillDraft();
+    fireEvent.click(screen.getByRole("link", { name: linkName }));
+    const dialog = screen.getByRole("dialog", { name: "Buang perubahan?" });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Buang perubahan" }),
+    );
+    await waitFor(() =>
+      expect(screen.getByText(destination)).toBeInTheDocument(),
+    );
+    await act(async () => {
+      await router.navigate("/emas");
+    });
+    await waitFor(() =>
+      expect(
+        screen.getByRole("heading", { name: "Harga acuan manual" }),
+      ).toBeInTheDocument(),
+    );
+    expect(
+      screen.queryByRole("heading", { name: "Isi harga manual" }),
+    ).not.toBeInTheDocument();
+  },
+);
+
+it("guards edit draft and browser back/forward with discard semantics", async () => {
+  const { repo, router } = await setup({
+    initialEntries: ["/", "/emas"],
+    initialIndex: 1,
+    manuals: [
+      {
+        brand: "UBS",
+        publishedDate: today,
+        buybackPerGram: "2.150.000",
+      },
+    ],
+  });
+  fireEvent.click(
+    screen.getByRole("button", { name: /Ubah harga manual UBS/ }),
+  );
+  fireEvent.change(screen.getByLabelText("Buyback (Rp/gram)"), {
+    target: { value: "2200000" },
+  });
+
+  act(() => {
+    void router.navigate(-1);
+  });
+  const dialog = screen.getByRole("dialog", { name: "Buang perubahan?" });
+  fireEvent.click(
+    within(dialog).getByRole("button", { name: "Buang perubahan" }),
+  );
+  await waitFor(() =>
+    expect(screen.getByText("Beranda tujuan")).toBeInTheDocument(),
+  );
+
+  act(() => {
+    void router.navigate(1);
+  });
+  await waitFor(() =>
+    expect(
+      screen.getByRole("heading", { name: "Harga acuan manual" }),
+    ).toBeInTheDocument(),
+  );
+  expect(
+    screen.queryByRole("heading", { name: "Ubah harga manual UBS" }),
+  ).not.toBeInTheDocument();
+  const [stored] = await repo.list("goldManualPrices");
+  expect(stored?.buybackPerGram).toBe(2_150_000);
+});
+
+it("keeps drafts across profile updates, automatic price changes, privacy and theme with no early DB mutation", async () => {
+  const updatedPoints: GoldPricePoint[] = [
+    ...autoPoints,
+    {
+      brand: "UBS",
+      source: "fixture",
+      publishedDate: today,
+      sellPerGram: 2_460_000,
+      buybackPerGram: 2_160_000,
+      fetchedAt: "2026-12-18T03:05:00.000Z",
+    },
+  ];
+  const { repo, db } = await setup({ updatedPoints });
+  const operationsBefore = await db.table("operations").count();
+
+  fillDraft("0");
+  fireEvent.click(screen.getByRole("button", { name: "Simpan harga manual" }));
+  await waitFor(() =>
+    expect(screen.getAllByRole("alert").at(-1)).toHaveTextContent(
+      "Buyback harus Rupiah positif",
+    ),
+  );
+  expect(await db.table("goldManualPrices").count()).toBe(0);
+  expect(await db.table("operations").count()).toBe(operationsBefore);
+
+  fireEvent.click(screen.getByRole("button", { name: "Batal" }));
+  const dialog = screen.getByRole("dialog", { name: "Buang perubahan?" });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Batal" }));
+  expect(screen.getAllByRole("alert").at(-1)).toHaveTextContent(
+    "Buyback harus Rupiah positif",
+  );
+  expect(screen.getByLabelText("Buyback (Rp/gram)")).toHaveValue("0");
+
+  fireEvent.change(screen.getByLabelText("Buyback (Rp/gram)"), {
+    target: { value: "2150000" },
+  });
+  await createGoldManualPrice(
+    repo,
+    crypto.randomUUID(),
+    {
+      brand: "UBS",
+      publishedDate: today,
+      buybackPerGram: "2.170.000",
+    },
+    today,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Segarkan profil" }));
+  await waitFor(() =>
+    expect(
+      screen.getByRole("heading", { name: "Harga UBS" }),
+    ).toBeInTheDocument(),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Ganti harga otomatis" }));
+  fireEvent.click(screen.getByRole("button", { name: "Tema gelap" }));
+  fireEvent.click(screen.getByRole("button", { name: "Alihkan privasi" }));
+  expect(
+    screen.getByText(
+      "Tampilkan nominal untuk mengisi atau mengubah harga manual.",
+    ),
+  ).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Alihkan privasi" }));
+  expect(screen.getByLabelText("Buyback (Rp/gram)")).toHaveValue("2.150.000");
+
+  fireEvent.click(screen.getByRole("button", { name: "Simpan harga manual" }));
+  await waitFor(() =>
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Harga manual tersimpan.",
+    ),
+  );
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(
+    await db
+      .table("goldManualPrices")
+      .filter((row: { brand: string }) => row.brand === "Logam Nusantara")
+      .count(),
+  ).toBe(1);
+});
+
+it("blocks navigation while saving and completes without discard dialog", async () => {
+  let releaseCommit: () => void = () => {};
+  const commitGate = new Promise<void>((resolve) => {
+    releaseCommit = resolve;
+  });
+  await setup({ commitGate });
+  fillDraft();
+  fireEvent.click(screen.getByRole("button", { name: "Simpan harga manual" }));
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Menyimpan…" })).toBeDisabled(),
+  );
+  fireEvent.click(screen.getByRole("link", { name: "Beranda" }));
+  const dialog = screen.getByRole("dialog", { name: "Buang perubahan?" });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Batal" }));
+  expect(screen.getByRole("button", { name: "Menyimpan…" })).toBeDisabled();
+  await act(async () => {
+    releaseCommit();
+  });
+  await waitFor(() =>
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Harga manual tersimpan.",
+    ),
+  );
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(
+    screen.getByRole("heading", { name: "Harga acuan manual" }),
+  ).toBeInTheDocument();
 });
