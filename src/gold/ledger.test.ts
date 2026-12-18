@@ -10,6 +10,7 @@ import {
   createGoldOpening,
   createGoldTransaction,
   goldBalances,
+  goldTransactionInput,
   previewGoldTransaction,
 } from "./ledger";
 
@@ -158,6 +159,36 @@ it("rejects duplicate opening, insufficient stock, invalid fields, and rolls bac
     ).rejects.toBeDefined();
   }
   expect(await repo.list("transactions")).toHaveLength(1);
+});
+
+it("AC18 matches decimal separators and rejects zero, fractional prices, and overflow", async () => {
+  const { repo, accountId } = await setup();
+  const accounts = await repo.list("accounts");
+  const input = (weight: string, pricePerGram: string) =>
+    goldTransactionInput(
+      accounts,
+      "2026-12-01",
+      today,
+      {
+        ...draft(accountId, "gold_buy"),
+        weight,
+        pricePerGram,
+      },
+      crypto.randomUUID(),
+    );
+
+  const dot = input("0.0001", "2.005.000");
+  const comma = input("0,0001", "2.005.000");
+  expect(dot.amount).toBe(201);
+  expect(comma).toMatchObject({
+    amount: dot.amount,
+    gold: dot.gold,
+  });
+
+  expect(() => input("0", "2.005.000")).toThrow();
+  expect(() => input("0.00001", "2.005.000")).toThrow();
+  expect(() => input("0.0001", "2.005.000,5")).toThrow();
+  expect(() => input("1.0001", "9.007.199.254.740.991")).toThrow();
 });
 
 it("uses exact creation timestamp and id ordering for preview and atomic commit", async () => {
