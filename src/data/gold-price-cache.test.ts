@@ -18,13 +18,42 @@ afterEach(() => {
   for (const db of databases.splice(0)) db.close();
 });
 
-function setup(): GoldPriceCacheRepository {
+function setupWithDb() {
+  const indexedDB = new IDBFactory();
   const db = createDatabase("gold-price-cache-test", {
-    indexedDB: new IDBFactory(),
+    indexedDB,
     IDBKeyRange,
   });
   databases.push(db);
-  return createGoldPriceCacheRepository(db);
+  return { db, indexedDB, cache: createGoldPriceCacheRepository(db) };
+}
+
+function setup(): GoldPriceCacheRepository {
+  return setupWithDb().cache;
+}
+
+function fileWith(
+  prices: GoldPricesFile["prices"],
+  generatedAt: string,
+): GoldPricesFile {
+  return { schemaVersion: 1, generatedAt, prices };
+}
+
+function point(
+  brand: GoldPricesFile["prices"][number]["brand"],
+  publishedDate: string,
+  sellPerGram: number,
+  buybackPerGram: number,
+  fetchedAt: string,
+): GoldPricesFile["prices"][number] {
+  return {
+    brand,
+    source: "fixture",
+    publishedDate,
+    sellPerGram,
+    buybackPerGram,
+    fetchedAt,
+  };
 }
 
 function updatedFile(generatedAt: string, sellPerGram: number): GoldPricesFile {
@@ -83,6 +112,190 @@ describe("public gold price cache", () => {
     invalid.prices[0]!.sellPerGram = 0;
     await expect(cache.write(invalid, { today })).rejects.toThrow();
     expect(await cache.read()).toEqual(afterStale);
+  });
+
+  it("merges partial responses without removing missing brands or losing metadata", async () => {
+    const { cache } = setupWithDb();
+    await cache.write(completeGoldPrices, { today });
+    const partial = structuredClone(completeGoldPrices);
+    partial.generatedAt = "2026-12-18T04:00:00.000Z";
+    partial.prices = [
+      {
+        ...partial.prices[0]!,
+        sellPerGram: 2_510_000,
+        fetchedAt: "2026-12-18T03:59:00.000Z",
+      },
+    ];
+
+    await expect(cache.write(partial, { today })).resolves.toBe("written");
+    const snapshot = await cache.read();
+    expect(snapshot.generatedAt).toBe(partial.generatedAt);
+    expect(snapshot.points.map((row) => row.brand)).toEqual([
+      "ANTAM",
+      "UBS",
+      "Galeri 24",
+    ]);
+    expect(snapshot.points[0]).toMatchObject({
+      sellPerGram: 2_510_000,
+      fetchedAt: "2026-12-18T03:59:00.000Z",
+    });
+    expect(snapshot.points[1]).toMatchObject({
+      sellPerGram: 2_450_000,
+      fetchedAt: completeGoldPrices.prices[1]!.fetchedAt,
+    });
+    expect(snapshot.points[2]!.buybackPerGram).toBe(2_100_000);
+  });
+
+  it("keeps valid snapshots on an empty response and rejects a later older response", async () => {
+    const { cache } = setupWithDb();
+    await cache.write(completeGoldPrices, { today });
+    const partial = structuredClone(completeGoldPrices);
+    partial.generatedAt = "2026-12-18T04:00:00.000Z";
+    partial.prices = [
+      {
+        ...partial.prices[0]!,
+        sellPerGram: 2_510_000,
+        fetchedAt: "2026-12-18T03:59:00.000Z",
+      },
+    ];
+    await cache.write(partial, { today });
+
+    const empty = fileWith([], "2026-12-18T05:00:00.000Z");
+    await expect(cache.write(empty, { today })).resolves.toBe("written");
+    const afterEmpty = await cache.read();
+    expect(afterEmpty.generatedAt).toBe(empty.generatedAt);
+    expect(afterEmpty.points).toHaveLength(3);
+    expect(afterEmpty.points[0]?.sellPerGram).toBe(2_510_000);
+    expect(afterEmpty.points[1]?.sellPerGram).toBe(2_450_000);
+
+    const older = structuredClone(completeGoldPrices);
+    older.generatedAt = "2026-12-18T04:30:00.000Z";
+    older.prices[0]!.sellPerGram = 2_500_000;
+    await expect(cache.write(older, { today })).resolves.toBe("stale");
+    expect(await cache.read()).toEqual(afterEmpty);
+  });
+
+  it("allows same-date corrections with newer metadata and ignores older partial responses", async () => {
+    const { cache } = setupWithDb();
+    await cache.write(completeGoldPrices, { today });
+    const correction = structuredClone(completeGoldPrices);
+    correction.generatedAt = "2026-12-18T04:00:00.000Z";
+    correction.prices = [
+      {
+        ...correction.prices[0]!,
+        sellPerGram: 2_520_000,
+        buybackPerGram: 2_210_000,
+        fetchedAt: "2026-12-18T03:59:00.000Z",
+      },
+    ];
+    await expect(cache.write(correction, { today })).resolves.toBe("written");
+    const afterCorrection = await cache.read();
+    expect(afterCorrection.points).toHaveLength(3);
+    expect(
+      afterCorrection.points.filter((row) => row.brand === "ANTAM"),
+    ).toEqual([correction.prices[0]]);
+
+    const older = structuredClone(correction);
+    older.generatedAt = "2026-12-18T03:30:00.000Z";
+    older.prices[0]!.sellPerGram = 2_490_000;
+    await expect(cache.write(older, { today })).resolves.toBe("stale");
+    expect(await cache.read()).toEqual(afterCorrection);
+  });
+
+  it("applies inclusive 30-day retention while keeping each brand's latest older point", async () => {
+    const { cache } = setupWithDb();
+    const generatedAt = "2026-12-18T03:00:00.000Z";
+    const oldFile = fileWith(
+      [
+        point(
+          "ANTAM",
+          "2026-11-18",
+          2_400_000,
+          2_100_000,
+          "2026-11-18T03:00:00Z",
+        ),
+        point(
+          "ANTAM",
+          "2026-11-19",
+          2_410_000,
+          2_110_000,
+          "2026-11-19T03:00:00Z",
+        ),
+        point(
+          "ANTAM",
+          "2026-12-01",
+          2_430_000,
+          2_130_000,
+          "2026-12-01T03:00:00Z",
+        ),
+        point(
+          "UBS",
+          "2026-11-01",
+          2_300_000,
+          2_000_000,
+          "2026-11-01T03:00:00Z",
+        ),
+        point(
+          "Galeri 24",
+          "2026-12-17",
+          2_350_000,
+          2_050_000,
+          "2026-12-17T03:00:00Z",
+        ),
+      ],
+      generatedAt,
+    );
+    await cache.write(oldFile, { today });
+    const first = await cache.read();
+    expect(first.points.map((row) => [row.brand, row.publishedDate])).toEqual([
+      ["ANTAM", "2026-11-19"],
+      ["ANTAM", "2026-12-01"],
+      ["UBS", "2026-11-01"],
+      ["Galeri 24", "2026-12-17"],
+    ]);
+
+    const nextDayEmpty = fileWith([], "2026-12-19T03:00:00.000Z");
+    await cache.write(nextDayEmpty, { today: "2026-12-19" });
+    const second = await cache.read();
+    expect(second.points.map((row) => [row.brand, row.publishedDate])).toEqual([
+      ["ANTAM", "2026-12-01"],
+      ["UBS", "2026-11-01"],
+      ["Galeri 24", "2026-12-17"],
+    ]);
+  });
+
+  it("keeps the previous cache after a failed write and produces a consistent snapshot after reload", async () => {
+    const { db, indexedDB, cache } = setupWithDb();
+    await cache.write(completeGoldPrices, { today });
+    const before = await cache.read();
+    const table = db.table("goldPriceCache");
+    const mutableTable = table as unknown as {
+      bulkPut: (items: unknown[]) => Promise<unknown>;
+    };
+    const originalBulkPut = mutableTable.bulkPut.bind(table);
+    mutableTable.bulkPut = async () => {
+      throw new Error("gagal tulis sintetis");
+    };
+    const newer = updatedFile("2026-12-18T05:00:00.000Z", 2_515_000);
+    await expect(cache.write(newer, { today })).rejects.toMatchObject({
+      code: "storage",
+    });
+    mutableTable.bulkPut = originalBulkPut;
+    expect(await cache.read()).toEqual(before);
+
+    const partial = structuredClone(newer);
+    partial.prices = [newer.prices[0]!];
+    await cache.write(partial, { today });
+    const afterPartial = await cache.read();
+    db.close();
+    const reopened = createDatabase("gold-price-cache-test", {
+      indexedDB,
+      IDBKeyRange,
+    });
+    databases.push(reopened);
+    expect(await createGoldPriceCacheRepository(reopened).read()).toEqual(
+      afterPartial,
+    );
   });
 
   it("keeps the public cache out of private entity schemas", () => {

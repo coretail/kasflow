@@ -1,6 +1,8 @@
 import { z } from "zod";
+import { addCalendarDays, assertCalendarDate } from "./calendar";
 
 export const GOLD_PRICE_SCHEMA_VERSION = 1 as const;
+export const GOLD_PRICE_RETENTION_DAYS = 30;
 
 export const GOLD_PRICE_BRANDS = ["ANTAM", "UBS", "Galeri 24"] as const;
 
@@ -73,6 +75,33 @@ export function parseGoldPrices(
     throw new RangeError("Tanggal publikasi tidak boleh di masa depan.");
   }
   return file;
+}
+
+/**
+ * Keeps 30 Jakarta calendar days inclusive plus the latest valid point for
+ * each brand even when that last point is older than the window.
+ */
+export function retainGoldPriceWindow(
+  prices: readonly GoldPricePoint[],
+  today: string,
+): GoldPricePoint[] {
+  assertCalendarDate(today);
+  const windowStart = addCalendarDays(today, -(GOLD_PRICE_RETENTION_DAYS - 1));
+  const kept: GoldPricePoint[] = [];
+  for (const brand of GOLD_PRICE_BRANDS) {
+    const brandPoints = prices
+      .filter((point) => point.brand === brand)
+      .sort((a, b) => a.publishedDate.localeCompare(b.publishedDate));
+    if (brandPoints.length === 0) continue;
+    const latest = brandPoints.at(-1)!;
+    for (const point of brandPoints) {
+      if (point.publishedDate >= windowStart && point.publishedDate <= today) {
+        kept.push(point);
+      }
+    }
+    if (latest.publishedDate < windowStart) kept.push(latest);
+  }
+  return kept;
 }
 
 export function parseGoldPricesJson(

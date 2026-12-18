@@ -4,6 +4,7 @@ import {
   GOLD_PRICE_BRANDS,
   goldPricePointSchema,
   parseGoldPrices,
+  retainGoldPriceWindow,
   type GoldPricePoint,
   type GoldPricesFile,
 } from "../domain/gold-prices";
@@ -55,13 +56,28 @@ function toPoint(row: CachedGoldPriceRow): GoldPricePoint {
   };
 }
 
-function snapshotFromRows(rows: readonly unknown[]): GoldPriceCacheSnapshot {
-  const parsed = rows.flatMap((row) => {
+function rowKey(brand: string, publishedDate: string): string {
+  return `${brand}\u0000${publishedDate}`;
+}
+
+function comparePoints(a: GoldPricePoint, b: GoldPricePoint): number {
+  const brandDifference =
+    (BRAND_ORDER.get(a.brand) ?? 0) - (BRAND_ORDER.get(b.brand) ?? 0);
+  return brandDifference !== 0
+    ? brandDifference
+    : a.publishedDate.localeCompare(b.publishedDate);
+}
+
+function validRows(rows: readonly unknown[]): CachedGoldPriceRow[] {
+  return rows.flatMap((row) => {
     const result = cachedGoldPriceSchema.safeParse(row);
     return result.success ? [result.data] : [];
   });
-  if (parsed.length === 0) return { ...EMPTY_SNAPSHOT, points: [] };
+}
 
+function snapshotFromRows(rows: readonly unknown[]): GoldPriceCacheSnapshot {
+  const parsed = validRows(rows);
+  if (parsed.length === 0) return { ...EMPTY_SNAPSHOT, points: [] };
   const generatedAt = parsed.reduce(
     (latest, row) =>
       Date.parse(row.generatedAt) > Date.parse(latest)
@@ -69,18 +85,10 @@ function snapshotFromRows(rows: readonly unknown[]): GoldPriceCacheSnapshot {
         : latest,
     parsed[0]!.generatedAt,
   );
-  const latestTime = Date.parse(generatedAt);
-  const points = parsed
-    .filter((row) => Date.parse(row.generatedAt) === latestTime)
-    .map(toPoint)
-    .sort((a, b) => {
-      const brandDifference =
-        (BRAND_ORDER.get(a.brand) ?? 0) - (BRAND_ORDER.get(b.brand) ?? 0);
-      return brandDifference !== 0
-        ? brandDifference
-        : a.publishedDate.localeCompare(b.publishedDate);
-    });
-  return { points, generatedAt };
+  return {
+    points: parsed.map(toPoint).sort(comparePoints),
+    generatedAt,
+  };
 }
 
 async function cacheCall<T>(work: () => Promise<T>): Promise<T> {
@@ -110,22 +118,57 @@ export function createGoldPriceCacheRepository(
         await db.open();
         return db.transaction("rw", table, async () => {
           const rows: unknown[] = await table.toArray();
-          const existing = snapshotFromRows(rows);
+          const existingRows = validRows(rows);
+          const existingGeneratedAt =
+            existingRows.length > 0
+              ? existingRows.reduce(
+                  (latest, row) =>
+                    Date.parse(row.generatedAt) > Date.parse(latest)
+                      ? row.generatedAt
+                      : latest,
+                  existingRows[0]!.generatedAt,
+                )
+              : null;
           if (
-            existing.generatedAt !== null &&
-            Date.parse(validated.generatedAt) < Date.parse(existing.generatedAt)
+            existingGeneratedAt !== null &&
+            Date.parse(validated.generatedAt) < Date.parse(existingGeneratedAt)
           ) {
             return "stale";
           }
-          await table.clear();
-          if (validated.prices.length > 0) {
-            await table.bulkPut(
-              validated.prices.map((point) => ({
-                ...point,
-                generatedAt: validated.generatedAt,
-              })),
-            );
+
+          const merged = new Map<string, CachedGoldPriceRow>();
+          for (const row of existingRows) {
+            merged.set(rowKey(row.brand, row.publishedDate), { ...row });
           }
+          const incomingTime = Date.parse(validated.generatedAt);
+          for (const point of validated.prices) {
+            const key = rowKey(point.brand, point.publishedDate);
+            const previous = merged.get(key);
+            const replace =
+              !previous ||
+              incomingTime > Date.parse(previous.generatedAt) ||
+              (incomingTime === Date.parse(previous.generatedAt) &&
+                Date.parse(point.fetchedAt) >= Date.parse(previous.fetchedAt));
+            if (replace) {
+              merged.set(key, { ...point, generatedAt: validated.generatedAt });
+            }
+          }
+
+          const retainedKeys = new Set(
+            retainGoldPriceWindow([...merged.values()].map(toPoint), today).map(
+              (point) => rowKey(point.brand, point.publishedDate),
+            ),
+          );
+          const nextRows = [...merged.entries()]
+            .filter(([key]) => retainedKeys.has(key))
+            .map(([, row]) => ({
+              ...toPoint(row),
+              generatedAt: validated.generatedAt,
+            }))
+            .sort(comparePoints);
+
+          await table.clear();
+          if (nextRows.length > 0) await table.bulkPut(nextRows);
           return "written";
         });
       });

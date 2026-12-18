@@ -1,9 +1,10 @@
-import { addCalendarDays, assertCalendarDate } from "../domain/calendar";
+import { assertCalendarDate } from "../domain/calendar";
 import {
   GOLD_PRICE_BRANDS,
   GOLD_PRICE_SCHEMA_VERSION,
   parseGoldPricePoint,
   parseGoldPrices,
+  retainGoldPriceWindow,
   type GoldPriceBrand,
   type GoldPricePoint,
   type GoldPricesFile,
@@ -29,11 +30,6 @@ export interface MergeGoldPricesResult {
   outcomes: Partial<Record<GoldPriceBrand, GoldPriceMergeOutcome>>;
   rejected: string[];
 }
-
-const RETENTION_CALENDAR_DAYS = 30;
-const BRAND_ORDER = new Map(
-  GOLD_PRICE_BRANDS.map((brand, index) => [brand, index]),
-);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -184,28 +180,7 @@ export function mergeGoldPriceObservations({
     if (outcome) outcomes[brand] = outcome;
   }
 
-  const windowStart = addCalendarDays(today, -(RETENTION_CALENDAR_DAYS - 1));
-  const kept: GoldPricePoint[] = [];
-  for (const brand of GOLD_PRICE_BRANDS) {
-    const brandPoints = [...points.values()]
-      .filter((point) => point.brand === brand)
-      .sort((a, b) => a.publishedDate.localeCompare(b.publishedDate));
-    if (brandPoints.length === 0) continue;
-    const latest = brandPoints.at(-1)!;
-    for (const point of brandPoints) {
-      if (point.publishedDate >= windowStart && point.publishedDate <= today) {
-        kept.push(point);
-      }
-    }
-    if (latest.publishedDate < windowStart) kept.push(latest);
-  }
-  kept.sort((a, b) => {
-    const brandDifference =
-      (BRAND_ORDER.get(a.brand) ?? 0) - (BRAND_ORDER.get(b.brand) ?? 0);
-    return brandDifference !== 0
-      ? brandDifference
-      : a.publishedDate.localeCompare(b.publishedDate);
-  });
+  const kept = retainGoldPriceWindow([...points.values()], today);
 
   const file = parseGoldPrices(
     {
