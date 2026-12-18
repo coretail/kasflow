@@ -9,7 +9,14 @@ import {
 
 export type GoldPriceFileSystem = Pick<
   typeof nodeFs,
-  "mkdir" | "readFile" | "writeFile" | "rename" | "unlink" | "open" | "stat"
+  | "mkdir"
+  | "readFile"
+  | "readdir"
+  | "writeFile"
+  | "rename"
+  | "unlink"
+  | "open"
+  | "stat"
 >;
 
 export interface GoldPriceStore {
@@ -38,6 +45,16 @@ interface LockMetadata {
   pid: number;
   acquiredAt: string;
   expiresAt: string;
+  released?: boolean;
+}
+
+interface GenerationLock {
+  generation: number;
+  path: string;
+}
+
+interface ActiveLock extends GenerationLock {
+  owner: string;
 }
 
 const DEFAULT_FILE_NAME = "gold-prices.json";
@@ -82,6 +99,7 @@ function parseLockMetadata(raw: string): LockMetadata | null {
       pid: metadata.pid,
       acquiredAt: metadata.acquiredAt,
       expiresAt: metadata.expiresAt,
+      released: metadata.released === true,
     };
   } catch {
     return null;
@@ -97,17 +115,42 @@ export function createFileGoldPriceStore({
 }: FileGoldPriceStoreOptions): GoldPriceStore {
   const primaryPath = join(directory, fileName);
   const backupPath = join(directory, `${fileName}.last-valid`);
-  const lockPath = join(directory, `${fileName}.lock`);
-  const recoveryPath = `${lockPath}.recover`;
-  let activeLock: { owner: string } | null = null;
+  const legacyLockPath = join(directory, `${fileName}.lock`);
+  const legacyRecoveryPath = `${legacyLockPath}.recover`;
+  const generationPrefix = `${fileName}.lock.gen.`;
+  let activeLock: ActiveLock | null = null;
 
   type ReadState =
     | { status: "valid"; file: GoldPricesFile; raw: string }
     | { status: "missing" }
     | { status: "invalid"; reason: string };
 
-  async function writeRawAtomically(target: string, raw: string) {
-    const temp = `${target}.${process.pid}.${randomUUID()}.tmp`;
+  function tempPaths(owner: string) {
+    return {
+      primaryTemp: `${primaryPath}.${owner}.tmp`,
+      backupTemp: `${backupPath}.${owner}.tmp`,
+    };
+  }
+
+  async function removeOwnerTempFiles(owner: string) {
+    const { primaryTemp, backupTemp } = tempPaths(owner);
+    for (const path of [primaryTemp, backupTemp]) {
+      try {
+        await fs.unlink(path);
+      } catch (error) {
+        if (errorCode(error) !== "ENOENT") throw error;
+      }
+    }
+  }
+
+  async function writeRawAtomically(
+    target: string,
+    raw: string,
+    owner?: string,
+  ) {
+    const temp = owner
+      ? `${target}.${owner}.tmp`
+      : `${target}.${process.pid}.${randomUUID()}.tmp`;
     let pending = false;
     try {
       await fs.writeFile(temp, raw, { encoding: "utf8", flag: "wx" });
@@ -145,12 +188,13 @@ export function createFileGoldPriceStore({
     }
   }
 
-  function lockRaw(owner: string, now: Date): string {
+  function lockRaw(owner: string, now: Date, released = false): string {
     const metadata: LockMetadata = {
       owner,
       pid: process.pid,
       acquiredAt: now.toISOString(),
       expiresAt: new Date(now.getTime() + lockLeaseMs).toISOString(),
+      ...(released ? { released: true } : {}),
     };
     return JSON.stringify(metadata);
   }
@@ -164,11 +208,20 @@ export function createFileGoldPriceStore({
     }
   }
 
-  async function lockIsStale(raw: string, now: Date): Promise<boolean> {
+  async function lockIsStale(
+    raw: string,
+    path: string,
+    now: Date,
+  ): Promise<boolean> {
     const metadata = parseLockMetadata(raw);
-    if (metadata) return Date.parse(metadata.expiresAt) <= now.getTime();
+    if (metadata) {
+      return (
+        metadata.released === true ||
+        Date.parse(metadata.expiresAt) <= now.getTime()
+      );
+    }
     try {
-      const stats = await fs.stat(lockPath);
+      const stats = await fs.stat(path);
       return now.getTime() - stats.mtimeMs > lockLeaseMs;
     } catch (error) {
       if (errorCode(error) === "ENOENT") return false;
@@ -176,79 +229,107 @@ export function createFileGoldPriceStore({
     }
   }
 
-  async function withRecoveryGate<T>(
+  function generationPath(generation: number): string {
+    return join(directory, `${generationPrefix}${generation}`);
+  }
+
+  async function listGenerationLocks(): Promise<GenerationLock[]> {
+    let names: string[];
+    try {
+      names = await fs.readdir(directory);
+    } catch (error) {
+      if (errorCode(error) === "ENOENT") return [];
+      throw error;
+    }
+    const locks: GenerationLock[] = [];
+    for (const name of names) {
+      if (!name.startsWith(generationPrefix)) continue;
+      const suffix = name.slice(generationPrefix.length);
+      if (!/^\d+$/.test(suffix)) continue;
+      const generation = Number(suffix);
+      if (!Number.isSafeInteger(generation) || generation < 1) continue;
+      locks.push({ generation, path: join(directory, name) });
+    }
+    return locks.sort((a, b) => b.generation - a.generation);
+  }
+
+  async function createGenerationLock(
+    generation: number,
     owner: string,
     now: Date,
-    work: () => Promise<T>,
-  ): Promise<T | undefined> {
+  ): Promise<GenerationLock | null> {
+    const path = generationPath(generation);
     try {
-      await fs.writeFile(recoveryPath, lockRaw(owner, now), {
+      await fs.writeFile(path, lockRaw(owner, now), {
         encoding: "utf8",
         flag: "wx",
       });
+      return { generation, path };
     } catch (error) {
-      if (errorCode(error) === "EEXIST") return undefined;
+      if (errorCode(error) === "EEXIST") return null;
       throw error;
     }
-    try {
-      return await work();
-    } finally {
-      await cleanupTemp(fs, recoveryPath);
-    }
   }
 
-  async function tryAcquireLock(owner: string, now: Date): Promise<boolean> {
-    const raw = lockRaw(owner, now);
-    for (let attempt = 0; attempt < 2; attempt++) {
+  async function recoverLegacyLocks(now: Date): Promise<boolean> {
+    for (const path of [legacyLockPath, legacyRecoveryPath]) {
+      const raw = await readFileIfExists(path);
+      if (raw === null) continue;
+      if (!(await lockIsStale(raw, path, now))) return false;
+      const metadata = parseLockMetadata(raw);
+      if (metadata) await removeOwnerTempFiles(metadata.owner);
       try {
-        await fs.writeFile(lockPath, raw, { encoding: "utf8", flag: "wx" });
-        return true;
-      } catch (error) {
-        if (errorCode(error) !== "EEXIST") throw error;
-      }
-      const current = await readFileIfExists(lockPath);
-      if (current === null) continue;
-      if (!(await lockIsStale(current, now))) return false;
-      const recovered = await withRecoveryGate(owner, now, async () => {
-        const stillThere = await readFileIfExists(lockPath);
-        if (stillThere === null) return false;
-        if (stillThere !== current) return false;
-        if (!(await lockIsStale(stillThere, now))) return false;
-        try {
-          await fs.unlink(lockPath);
-        } catch (error) {
-          if (errorCode(error) !== "ENOENT") throw error;
-        }
-        try {
-          await fs.writeFile(lockPath, raw, { encoding: "utf8", flag: "wx" });
-          return true;
-        } catch (error) {
-          if (errorCode(error) === "EEXIST") return false;
-          throw error;
-        }
-      });
-      if (recovered === true) return true;
-      if (recovered === undefined) return false;
-    }
-    return false;
-  }
-
-  async function releaseLock(owner: string) {
-    const now = clock();
-    const released = await withRecoveryGate(owner, now, async () => {
-      const current = await readFileIfExists(lockPath);
-      if (current === null) return;
-      const metadata = parseLockMetadata(current);
-      if (metadata?.owner !== owner) return;
-      try {
-        await fs.unlink(lockPath);
+        await fs.unlink(path);
       } catch (error) {
         if (errorCode(error) !== "ENOENT") throw error;
       }
-    });
-    if (released === undefined) {
-      // Another process is currently recovering; never remove a lock blindly.
-      return;
+    }
+    return true;
+  }
+
+  async function tryAcquireLock(
+    owner: string,
+    now: Date,
+  ): Promise<GenerationLock | null> {
+    if (!(await recoverLegacyLocks(now))) return null;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const locks = await listGenerationLocks();
+      const highest = locks[0];
+      if (!highest) {
+        const created = await createGenerationLock(1, owner, now);
+        if (created) return created;
+        continue;
+      }
+      const raw = await readFileIfExists(highest.path);
+      if (raw === null) continue;
+      if (!(await lockIsStale(raw, highest.path, now))) return null;
+      const metadata = parseLockMetadata(raw);
+      if (metadata) await removeOwnerTempFiles(metadata.owner);
+      const created = await createGenerationLock(
+        highest.generation + 1,
+        owner,
+        now,
+      );
+      if (!created) continue;
+      for (const oldLock of locks) {
+        await cleanupTemp(fs, oldLock.path);
+      }
+      return created;
+    }
+    return null;
+  }
+
+  async function releaseLock(lock: ActiveLock) {
+    const current = await readFileIfExists(lock.path);
+    if (current === null) return;
+    const metadata = parseLockMetadata(current);
+    if (metadata?.owner !== lock.owner) return;
+    try {
+      await fs.writeFile(lock.path, lockRaw(lock.owner, clock(), true), {
+        encoding: "utf8",
+      });
+    } catch (error) {
+      if (errorCode(error) !== "ENOENT") throw error;
     }
   }
 
@@ -256,9 +337,24 @@ export function createFileGoldPriceStore({
     if (!activeLock) {
       throw new Error("Publikasi memerlukan lock aktif.");
     }
-    const current = await readFileIfExists(lockPath);
+    const own = activeLock;
+    const locks = await listGenerationLocks();
+    const highest = locks[0];
+    if (
+      !highest ||
+      highest.generation !== own.generation ||
+      highest.path !== own.path
+    ) {
+      throw new Error("Kepemilikan lock publikasi hilang.");
+    }
+    const current = await readFileIfExists(own.path);
     const metadata = current === null ? null : parseLockMetadata(current);
-    if (metadata?.owner !== activeLock.owner) {
+    if (
+      !metadata ||
+      metadata.owner !== own.owner ||
+      metadata.released === true ||
+      Date.parse(metadata.expiresAt) <= clock().getTime()
+    ) {
       throw new Error("Kepemilikan lock publikasi hilang.");
     }
   }
@@ -268,14 +364,16 @@ export function createFileGoldPriceStore({
       await fs.mkdir(directory, { recursive: true });
       const owner = randomUUID();
       const now = clock();
-      if (!(await tryAcquireLock(owner, now))) return { acquired: false };
-      activeLock = { owner };
+      const acquired = await tryAcquireLock(owner, now);
+      if (!acquired) return { acquired: false };
+      const lock: ActiveLock = { ...acquired, owner };
+      activeLock = lock;
       try {
         const value = await work();
         return { acquired: true, value };
       } finally {
         activeLock = null;
-        await releaseLock(owner);
+        await releaseLock(lock);
       }
     },
 
@@ -285,7 +383,7 @@ export function createFileGoldPriceStore({
       const backup = await readPath(backupPath, today, now);
       if (backup.status === "valid") {
         try {
-          await writeRawAtomically(primaryPath, backup.raw);
+          await writeRawAtomically(primaryPath, backup.raw, activeLock?.owner);
         } catch {
           // Keep serving the valid backup when restoration cannot be written.
         }
@@ -302,12 +400,14 @@ export function createFileGoldPriceStore({
     async publish(file, { today, now }) {
       const validated = parseGoldPrices(file, { today, now });
       const content = serialize(validated);
+      if (!activeLock) {
+        throw new Error("Publikasi memerlukan lock aktif.");
+      }
+      const owner = activeLock.owner;
       await assertLockOwned();
       await fs.mkdir(directory, { recursive: true });
 
-      const suffix = `${process.pid}.${randomUUID()}.tmp`;
-      const primaryTemp = `${primaryPath}.${suffix}`;
-      const backupTemp = `${backupPath}.${suffix}`;
+      const { primaryTemp, backupTemp } = tempPaths(owner);
       let primaryPending = false;
       let backupPending = false;
 
@@ -331,10 +431,11 @@ export function createFileGoldPriceStore({
           await fs.rename(backupTemp, backupPath);
           backupPending = false;
         } catch {
-          // The primary publication is already committed; keep the previous
-          // valid backup rather than reporting a false failure.
           await cleanupTemp(fs, backupTemp);
           backupPending = false;
+          await assertLockOwned();
+          // The primary publication is already committed; keep the previous
+          // valid backup rather than reporting a false failure.
         }
       } catch (error) {
         if (primaryPending) await cleanupTemp(fs, primaryTemp);

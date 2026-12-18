@@ -64,6 +64,32 @@ function completePoints(publishedDate: string) {
   ];
 }
 
+async function activeGenerationLock(directory: string) {
+  const names = await nodeFs.readdir(directory);
+  const entries = names
+    .map((name) => {
+      const match = /^gold-prices\.json\.lock\.gen\.(\d+)$/.exec(name);
+      return match ? { name, generation: Number(match[1]) } : null;
+    })
+    .filter((entry): entry is { name: string; generation: number } =>
+      Boolean(entry),
+    )
+    .sort((a, b) => b.generation - a.generation);
+  const current = entries[0];
+  if (!current) throw new Error("Generation lock tidak ditemukan");
+  const path = join(directory, current.name);
+  const raw = await nodeFs.readFile(path, "utf8");
+  return {
+    path,
+    raw,
+    metadata: JSON.parse(raw) as {
+      owner: string;
+      released?: boolean;
+      expiresAt: string;
+    },
+  };
+}
+
 describe("daily gold price job schedule", () => {
   it("maps controlled Jakarta clock times to the initial and retry slots", () => {
     expect(goldPriceSlotFor(new Date("2026-12-18T02:59:59.000Z"))).toBeNull();
@@ -302,6 +328,7 @@ describe("daily gold price job publication", () => {
     const failingFs: GoldPriceFileSystem = {
       mkdir: nodeFs.mkdir,
       readFile: nodeFs.readFile,
+      readdir: nodeFs.readdir,
       writeFile: nodeFs.writeFile,
       unlink: nodeFs.unlink,
       open: nodeFs.open,
@@ -627,9 +654,7 @@ describe("gold price publication lock recovery", () => {
       })
       .catch((error: unknown) => error);
     await oldStarted;
-    const oldLock = JSON.parse(await nodeFs.readFile(lockPath, "utf8")) as {
-      owner: string;
-    };
+    const oldLock = await activeGenerationLock(directory);
 
     state.now = new Date("2026-12-18T03:00:05.000Z");
     const newFile = structuredClone(completeGoldPrices);
@@ -656,15 +681,14 @@ describe("gold price publication lock recovery", () => {
       return "new";
     });
     await newStarted;
-    const newLockRaw = await nodeFs.readFile(lockPath, "utf8");
-    const newLock = JSON.parse(newLockRaw) as { owner: string };
-    expect(newLock.owner).not.toBe(oldLock.owner);
+    const newLock = await activeGenerationLock(directory);
+    expect(newLock.metadata.owner).not.toBe(oldLock.metadata.owner);
 
     releaseOld();
     const oldError = await oldPromise;
     expect(oldError).toBeInstanceOf(Error);
     expect((oldError as Error).message).toContain("Kepemilikan lock");
-    expect(await nodeFs.readFile(lockPath, "utf8")).toBe(newLockRaw);
+    expect(await nodeFs.readFile(newLock.path, "utf8")).toBe(newLock.raw);
 
     releaseNew();
     await expect(newPromise).resolves.toEqual({
@@ -672,9 +696,205 @@ describe("gold price publication lock recovery", () => {
       value: "new",
     });
     await expect(nodeFs.access(lockPath)).rejects.toThrow();
+    const releasedLock = await activeGenerationLock(directory);
+    expect(releasedLock.path).toBe(newLock.path);
+    expect(releasedLock.metadata).toMatchObject({
+      owner: newLock.metadata.owner,
+      released: true,
+    });
     const published = JSON.parse(
       await nodeFs.readFile(join(directory, "gold-prices.json"), "utf8"),
     );
     expect(published).toEqual(newFile);
+  });
+
+  it("invalidates an old owner paused before rename so newer publication and backup stay intact", async () => {
+    const directory = await temporaryDirectory();
+    const state = { now: new Date("2026-12-18T03:00:00.000Z") };
+    const options = {
+      directory,
+      clock: () => state.now,
+      lockLeaseMs: 1_000,
+    };
+    const primaryPath = join(directory, "gold-prices.json");
+    const backupPath = join(directory, "gold-prices.json.last-valid");
+    let markRenameStarted: () => void = () => {};
+    const renameStarted = new Promise<void>((resolve) => {
+      markRenameStarted = resolve;
+    });
+    let releaseRename: () => void = () => {};
+    const renameGate = new Promise<void>((resolve) => {
+      releaseRename = resolve;
+    });
+    let paused = false;
+    const oldFs: GoldPriceFileSystem = {
+      mkdir: nodeFs.mkdir,
+      readFile: nodeFs.readFile,
+      readdir: nodeFs.readdir,
+      writeFile: nodeFs.writeFile,
+      unlink: nodeFs.unlink,
+      open: nodeFs.open,
+      stat: nodeFs.stat,
+      rename: async (from, to) => {
+        if (!paused && String(to) === primaryPath) {
+          paused = true;
+          markRenameStarted();
+          await renameGate;
+        }
+        return nodeFs.rename(from, to);
+      },
+    };
+    const oldStore = createFileGoldPriceStore({ ...options, fs: oldFs });
+    const newStore = createFileGoldPriceStore(options);
+    const oldFile = structuredClone(completeGoldPrices);
+    oldFile.generatedAt = "2026-12-18T03:00:00.000Z";
+    oldFile.prices[0]!.sellPerGram = 2_500_000;
+    for (const price of oldFile.prices) {
+      price.fetchedAt = "2026-12-18T02:55:00.000Z";
+    }
+    const oldPromise = oldStore
+      .withLock(async () => {
+        await oldStore.publish(oldFile, {
+          today: "2026-12-18",
+          now: state.now,
+        });
+        return "old";
+      })
+      .catch((error: unknown) => error);
+    await renameStarted;
+
+    state.now = new Date("2026-12-18T03:00:05.000Z");
+    const newFile = structuredClone(oldFile);
+    newFile.generatedAt = "2026-12-18T03:00:05.000Z";
+    for (const price of newFile.prices) {
+      price.fetchedAt = "2026-12-18T03:00:05.000Z";
+    }
+    newFile.prices[0]!.sellPerGram = 2_600_000;
+
+    const newResult = await newStore.withLock(async () => {
+      await newStore.publish(newFile, {
+        today: "2026-12-18",
+        now: state.now,
+      });
+      return "new";
+    });
+    expect(newResult).toEqual({ acquired: true, value: "new" });
+
+    releaseRename();
+    const oldError = await oldPromise;
+    expect(oldError).toBeInstanceOf(Error);
+    const published = JSON.parse(await nodeFs.readFile(primaryPath, "utf8"));
+    const publishedBackup = JSON.parse(
+      await nodeFs.readFile(backupPath, "utf8"),
+    );
+    expect(published).toEqual(newFile);
+    expect(publishedBackup).toEqual(newFile);
+    expect(published.prices[0]?.sellPerGram).toBe(2_600_000);
+  });
+
+  it("recovers legacy lock and recovery gate after a crash, even when both expired", async () => {
+    const directory = await temporaryDirectory();
+    const now = () => new Date("2026-12-18T03:00:00.000Z");
+    const store = createFileGoldPriceStore({
+      directory,
+      clock: now,
+      lockLeaseMs: 1_000,
+    });
+    const staleMetadata = JSON.stringify({
+      owner: "crashed-owner",
+      pid: 999_999,
+      acquiredAt: "2026-12-18T02:00:00.000Z",
+      expiresAt: "2026-12-18T02:30:00.000Z",
+    });
+    await nodeFs.writeFile(
+      join(directory, "gold-prices.json.lock"),
+      staleMetadata,
+      "utf8",
+    );
+    await nodeFs.writeFile(
+      join(directory, "gold-prices.json.lock.recover"),
+      staleMetadata,
+      "utf8",
+    );
+
+    const result = await store.withLock(async () => "recovered");
+
+    expect(result).toEqual({ acquired: true, value: "recovered" });
+    await expect(
+      nodeFs.access(join(directory, "gold-prices.json.lock")),
+    ).rejects.toThrow();
+    await expect(
+      nodeFs.access(join(directory, "gold-prices.json.lock.recover")),
+    ).rejects.toThrow();
+  });
+
+  it("does not take over an active legacy recovery gate", async () => {
+    const directory = await temporaryDirectory();
+    const now = () => new Date("2026-12-18T03:00:00.000Z");
+    const store = createFileGoldPriceStore({
+      directory,
+      clock: now,
+      lockLeaseMs: 1_000,
+    });
+    await nodeFs.writeFile(
+      join(directory, "gold-prices.json.lock.recover"),
+      JSON.stringify({
+        owner: "active-owner",
+        pid: process.pid,
+        acquiredAt: "2026-12-18T03:00:00.000Z",
+        expiresAt: "2026-12-18T03:30:00.000Z",
+      }),
+      "utf8",
+    );
+
+    await expect(store.withLock(async () => "blocked")).resolves.toEqual({
+      acquired: false,
+    });
+    await expect(
+      nodeFs.access(join(directory, "gold-prices.json.lock.recover")),
+    ).resolves.toBeUndefined();
+  });
+
+  it("recovers a crashed generation lock and restart job after takeover", async () => {
+    const directory = await temporaryDirectory();
+    const now = () => new Date("2026-12-18T03:00:00.000Z");
+    const store = createFileGoldPriceStore({
+      directory,
+      clock: now,
+      lockLeaseMs: 1_000,
+    });
+    const lockPath = join(directory, "gold-prices.json.lock.gen.1");
+    await nodeFs.writeFile(
+      lockPath,
+      JSON.stringify({
+        owner: "crashed-generation",
+        pid: 999_999,
+        acquiredAt: "2026-12-18T02:00:00.000Z",
+        expiresAt: "2026-12-18T02:30:00.000Z",
+      }),
+      "utf8",
+    );
+    await nodeFs.writeFile(
+      join(directory, "gold-prices.json.lock.recover"),
+      JSON.stringify({
+        owner: "crashed-recovery",
+        pid: 999_998,
+        acquiredAt: "2026-12-18T02:00:00.000Z",
+        expiresAt: "2026-12-18T02:30:00.000Z",
+      }),
+      "utf8",
+    );
+
+    const first = await store.withLock(async () => "first");
+    expect(first).toEqual({ acquired: true, value: "first" });
+    await expect(nodeFs.access(lockPath)).rejects.toThrow();
+
+    const restarted = createFileGoldPriceStore({
+      directory,
+      clock: now,
+      lockLeaseMs: 1_000,
+    });
+    const second = await restarted.withLock(async () => "second");
+    expect(second).toEqual({ acquired: true, value: "second" });
   });
 });
