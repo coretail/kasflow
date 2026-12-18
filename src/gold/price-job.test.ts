@@ -140,7 +140,8 @@ describe("daily gold price job publication", () => {
 
     const initial = await job.run(at10);
     expect(initial).toMatchObject({
-      status: "completed",
+      status: "partial",
+      failureKind: "provider",
       published: true,
       slot: "10:00",
       mode: "initial",
@@ -332,7 +333,11 @@ describe("daily gold price job publication", () => {
     });
 
     const failed = await failingJob.run(nextDay);
-    expect(failed).toMatchObject({ status: "failed", published: false });
+    expect(failed).toMatchObject({
+      status: "failed",
+      failureKind: "storage",
+      published: false,
+    });
     expect(failed.reason).toContain("Gagal menerbitkan");
     expect(
       await baselineStore.read(
@@ -369,6 +374,137 @@ describe("daily gold price job publication", () => {
     const restoredRaw = await nodeFs.readFile(primaryPath, "utf8");
     expect(JSON.parse(restoredRaw)).toEqual(afterRetry);
   });
+});
+
+describe("gold price job status reporting", () => {
+  it("reports completed and uses the actual injectable finish time", async () => {
+    const directory = await temporaryDirectory();
+    let current = new Date(at10);
+    const store = createFileGoldPriceStore({
+      directory,
+      clock: () => current,
+    });
+    const job = createGoldPriceJob({
+      adapter: createFixtureGoldPriceAdapter(() => {
+        current = new Date("2026-12-18T03:00:05.000Z");
+        return { points: completePoints("2026-12-18") };
+      }),
+      store,
+      clock: () => current,
+    });
+
+    const report = await job.run(at10);
+
+    expect(report).toMatchObject({
+      status: "completed",
+      failureKind: null,
+      reason: null,
+      published: true,
+      startedAt: at10.toISOString(),
+      finishedAt: "2026-12-18T03:00:05.000Z",
+    });
+    expect(await store.read("2026-12-18")).not.toBeNull();
+  });
+
+  it("reports partial success for some updated brands and keeps failure details", async () => {
+    const directory = await temporaryDirectory();
+    const store = createFileGoldPriceStore({ directory });
+    const job = createGoldPriceJob({
+      adapter: createFixtureGoldPriceAdapter(() => ({
+        points: [point("ANTAM", "2026-12-18", 2_500_000, 2_200_000)],
+        failures: [{ brand: "UBS", reason: "Kuota habis" }],
+        quota: { limit: 30, remaining: 0, used: 30 },
+      })),
+      store,
+    });
+
+    const report = await job.run(at10);
+
+    expect(report).toMatchObject({
+      status: "partial",
+      failureKind: "provider",
+      published: true,
+      requestedBrands: ["ANTAM", "UBS", "Galeri 24"],
+      quota: { limit: 30, remaining: 0, used: 30 },
+    });
+    expect(report.failures).toEqual([
+      { brand: "UBS", reason: "Kuota habis" },
+      {
+        brand: "Galeri 24",
+        reason: "Sumber tidak mengembalikan data untuk merek ini.",
+      },
+    ]);
+    expect(report.brands.ANTAM).toMatchObject({
+      status: "updated",
+      publishedDate: "2026-12-18",
+    });
+    expect((await store.read("2026-12-18"))?.prices).toHaveLength(1);
+  });
+
+  it("reports total failure without publishing an empty file when the adapter throws", async () => {
+    const directory = await temporaryDirectory();
+    const store = createFileGoldPriceStore({ directory });
+    const job = createGoldPriceJob({
+      adapter: createFixtureGoldPriceAdapter(() => {
+        throw new Error("Provider tidak dapat dihubungi");
+      }),
+      store,
+    });
+
+    const report = await job.run(at10);
+
+    expect(report).toMatchObject({
+      status: "failed",
+      failureKind: "provider",
+      published: false,
+      reason: "Semua merek gagal diperbarui.",
+    });
+    expect(report.failures).toEqual(
+      ["ANTAM", "UBS", "Galeri 24"].map((brand) => ({
+        brand,
+        reason: "Provider tidak dapat dihubungi",
+      })),
+    );
+    await expect(
+      nodeFs.access(join(directory, "gold-prices.json")),
+    ).rejects.toThrow();
+  });
+
+  it.each([
+    ["empty points", []],
+    ["corrupt response", "bukan-array"],
+  ])(
+    "reports total failure for %s without overwriting prior valid data",
+    async (_, points) => {
+      const directory = await temporaryDirectory();
+      const baselineStore = createFileGoldPriceStore({ directory });
+      await createGoldPriceJob({
+        adapter: createFixtureGoldPriceAdapter(() => ({
+          points: completePoints("2026-12-18"),
+        })),
+        store: baselineStore,
+      }).run(at10);
+      const baseline = await baselineStore.read("2026-12-18");
+      const nextDay = new Date("2026-12-19T03:00:00.000Z");
+      const job = createGoldPriceJob({
+        adapter: createFixtureGoldPriceAdapter(() => ({
+          points: points as unknown as readonly unknown[],
+        })),
+        store: baselineStore,
+      });
+
+      const report = await job.run(nextDay);
+
+      expect(report).toMatchObject({
+        status: "failed",
+        failureKind: "provider",
+        published: false,
+      });
+      expect(
+        await baselineStore.read(nextDay.toISOString().slice(0, 10), nextDay),
+      ).toEqual(baseline);
+    },
+  );
 });
 
 describe("gold price publication lock recovery", () => {

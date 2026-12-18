@@ -21,8 +21,13 @@ export interface GoldPriceBrandReport {
   reason: string | null;
 }
 
+export type GoldPriceJobStatus = "completed" | "partial" | "failed" | "skipped";
+
+export type GoldPriceJobFailureKind = "provider" | "storage";
+
 export interface GoldPriceJobReport {
-  status: "completed" | "skipped" | "failed";
+  status: GoldPriceJobStatus;
+  failureKind: GoldPriceJobFailureKind | null;
   reason: string | null;
   slot: GoldPriceJobSlot | null;
   mode: GoldPriceJobMode | null;
@@ -39,6 +44,7 @@ export interface GoldPriceJobReport {
 export interface GoldPriceJobOptions {
   adapter: GoldPriceSourceAdapter;
   store: GoldPriceStore;
+  clock?: () => Date;
   onReport?: (report: GoldPriceJobReport) => void | Promise<void>;
 }
 
@@ -73,6 +79,7 @@ function errorMessage(error: unknown): string {
 export function createGoldPriceJob({
   adapter,
   store,
+  clock = () => new Date(),
   onReport,
 }: GoldPriceJobOptions): GoldPriceJob {
   async function emit(report: GoldPriceJobReport): Promise<GoldPriceJobReport> {
@@ -83,17 +90,19 @@ export function createGoldPriceJob({
   return {
     async run(now) {
       const startedAt = now.toISOString();
+      const nowFinished = () => clock().toISOString();
       const today = todayInJakarta(now);
       const slot = goldPriceSlotFor(now);
       if (!slot) {
         return emit({
           status: "skipped",
+          failureKind: null,
           reason: "outside-schedule",
           slot: null,
           mode: null,
           today,
           startedAt,
-          finishedAt: startedAt,
+          finishedAt: nowFinished(),
           requestedBrands: [],
           brands: {},
           failures: [],
@@ -111,12 +120,13 @@ export function createGoldPriceJob({
           } catch (error) {
             return emit({
               status: "failed",
+              failureKind: "storage",
               reason: `Gagal membaca berkas harga tersimpan: ${errorMessage(error)}`,
               slot,
               mode,
               today,
               startedAt,
-              finishedAt: startedAt,
+              finishedAt: nowFinished(),
               requestedBrands: [],
               brands: {},
               failures: [],
@@ -145,12 +155,13 @@ export function createGoldPriceJob({
           if (requestedBrands.length === 0) {
             return emit({
               status: "skipped",
+              failureKind: null,
               reason: "up-to-date",
               slot,
               mode,
               today,
               startedAt,
-              finishedAt: startedAt,
+              finishedAt: nowFinished(),
               requestedBrands,
               brands,
               failures: [],
@@ -196,12 +207,13 @@ export function createGoldPriceJob({
           } catch (error) {
             return emit({
               status: "failed",
+              failureKind: "storage",
               reason: `Gagal menggabungkan harga: ${errorMessage(error)}`,
               slot,
               mode,
               today,
               startedAt,
-              finishedAt: startedAt,
+              finishedAt: nowFinished(),
               requestedBrands,
               brands,
               failures: [],
@@ -263,25 +275,48 @@ export function createGoldPriceJob({
               : [];
           });
 
+          const successCount = requestedBrands.filter(
+            (brand) => brands[brand]?.status === "updated",
+          ).length;
+          const failureKindOfBrands: GoldPriceJobFailureKind | null =
+            successCount < requestedBrands.length ? "provider" : null;
           let published = false;
-          let status: "completed" | "failed" = "completed";
+          let status: GoldPriceJobStatus;
+          let failureKind: GoldPriceJobFailureKind | null;
           let reason: string | null = null;
-          try {
-            await store.publish(merge.file, { today, now });
-            published = true;
-          } catch (error) {
+
+          if (successCount === 0) {
             status = "failed";
-            reason = `Gagal menerbitkan berkas harga: ${errorMessage(error)}`;
+            failureKind = "provider";
+            reason =
+              failures.length === requestedBrands.length
+                ? "Semua merek gagal diperbarui."
+                : "Tidak ada merek yang menghasilkan acuan lebih baru.";
+          } else {
+            try {
+              await store.publish(merge.file, { today, now });
+              published = true;
+              status =
+                successCount === requestedBrands.length
+                  ? "completed"
+                  : "partial";
+              failureKind = failureKindOfBrands;
+            } catch (error) {
+              status = "failed";
+              failureKind = "storage";
+              reason = `Gagal menerbitkan berkas harga: ${errorMessage(error)}`;
+            }
           }
 
           return emit({
             status,
+            failureKind,
             reason,
             slot,
             mode,
             today,
             startedAt,
-            finishedAt: startedAt,
+            finishedAt: nowFinished(),
             requestedBrands,
             brands,
             failures,
@@ -294,12 +329,13 @@ export function createGoldPriceJob({
       if (!locked.acquired) {
         return emit({
           status: "skipped",
+          failureKind: null,
           reason: "locked",
           slot,
           mode,
           today,
           startedAt,
-          finishedAt: startedAt,
+          finishedAt: nowFinished(),
           requestedBrands: [],
           brands: {},
           failures: [],
