@@ -167,6 +167,9 @@ test("resets a deleted brand on mobile and restores focus to the brand filter", 
   await expect(
     history.getByRole("option", { name: "UBS", exact: true }),
   ).toHaveCount(0);
+  await expect(
+    history.getByRole("link", { name: /Beli emas UBS/ }),
+  ).toHaveCount(0);
   const remaining = history.getByRole("link", { name: /Beli emas ANTAM/ });
   await expect(remaining).toContainText("0,1250 g");
   await expect(history.getByText("Saldo awal ANTAM")).toHaveCount(0);

@@ -114,7 +114,10 @@ export default function GoldDetail({
       setConfirmation(undefined);
       void navigate(base, {
         replace: true,
-        state: { notice: "Transaksi emas dihapus." },
+        state: {
+          notice: "Transaksi emas dihapus.",
+          deletedGoldId: confirmation.row.id,
+        },
       });
     } catch (failure) {
       setError(asStorageError(failure).message);

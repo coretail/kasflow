@@ -18,6 +18,10 @@ export default function GoldHistory({
     typeof location.state?.notice === "string"
       ? location.state.notice
       : undefined;
+  const deletedGoldId =
+    typeof location.state?.deletedGoldId === "string"
+      ? location.state.deletedGoldId
+      : undefined;
   const [brand, setBrand] = useState("");
   const [action, setAction] = useState("");
   const filter = useRef<HTMLSelectElement>(null);
@@ -59,7 +63,14 @@ export default function GoldHistory({
   useEffect(() => {
     if (detailOpen || !returnPoint.current) return;
     const point = returnPoint.current;
+    if (
+      deletedGoldId === point.id &&
+      profile.transactions.some((row) => isGoldRow(row) && row.id === point.id)
+    ) {
+      return;
+    }
     const frame = requestAnimationFrame(() => {
+      if (returnPoint.current !== point) return;
       returnPoint.current = null;
       (
         document.getElementById(`gold-history-${point.id}`) ?? filter.current
@@ -67,7 +78,7 @@ export default function GoldHistory({
       window.scrollTo(0, point.y);
     });
     return () => cancelAnimationFrame(frame);
-  }, [detailOpen, profile]);
+  }, [detailOpen, profile, deletedGoldId]);
   function remember(event: MouseEvent<HTMLAnchorElement>, id: string) {
     if (!event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey)
       returnPoint.current = { id, y: window.scrollY };
