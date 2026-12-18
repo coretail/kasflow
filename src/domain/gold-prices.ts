@@ -51,6 +51,18 @@ export const goldPricesFileSchema = z
 export type GoldPricePoint = z.infer<typeof goldPricePointSchema>;
 export type GoldPricesFile = z.infer<typeof goldPricesFileSchema>;
 
+export function parseGoldPricePoint(
+  input: unknown,
+  { today }: GoldPriceContext,
+): GoldPricePoint {
+  const point = goldPricePointSchema.parse(input);
+  const currentDate = calendarDate.parse(today);
+  if (point.publishedDate > currentDate) {
+    throw new RangeError("Tanggal publikasi tidak boleh di masa depan.");
+  }
+  return point;
+}
+
 export function parseGoldPrices(
   input: unknown,
   { today }: GoldPriceContext,

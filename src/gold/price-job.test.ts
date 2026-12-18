@@ -1,0 +1,362 @@
+// @vitest-environment node
+import * as nodeFs from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import type { GoldPriceBrand } from "../domain/gold-prices";
+import {
+  createGoldPriceJob,
+  goldPriceSlotFor,
+  type GoldPriceJobReport,
+} from "./price-job";
+import {
+  createFileGoldPriceStore,
+  type GoldPriceFileSystem,
+} from "./price-store";
+import {
+  createFixtureGoldPriceAdapter,
+  type GoldPriceSourceAdapter,
+} from "./price-source";
+
+const directories: string[] = [];
+
+async function temporaryDirectory(): Promise<string> {
+  const directory = await nodeFs.mkdtemp(join(tmpdir(), "kasflow-gold-price-"));
+  directories.push(directory);
+  return directory;
+}
+
+afterEach(async () => {
+  await Promise.all(
+    directories
+      .splice(0)
+      .map((directory) =>
+        nodeFs.rm(directory, { recursive: true, force: true }),
+      ),
+  );
+});
+
+function point(
+  brand: GoldPriceBrand,
+  publishedDate: string,
+  sellPerGram: number,
+  buybackPerGram: number,
+) {
+  return {
+    brand,
+    source: "fixture",
+    publishedDate,
+    sellPerGram,
+    buybackPerGram,
+  };
+}
+
+const at10 = new Date("2026-12-18T03:00:00.000Z");
+const at13 = new Date("2026-12-18T06:00:00.000Z");
+const at16 = new Date("2026-12-18T09:00:00.000Z");
+
+function completePoints(publishedDate: string) {
+  return [
+    point("ANTAM", publishedDate, 2_500_000, 2_200_000),
+    point("UBS", publishedDate, 2_450_000, 2_150_000),
+    point("Galeri 24", publishedDate, 2_400_000, 2_100_000),
+  ];
+}
+
+describe("daily gold price job schedule", () => {
+  it("maps controlled Jakarta clock times to the initial and retry slots", () => {
+    expect(goldPriceSlotFor(new Date("2026-12-18T02:59:59.000Z"))).toBeNull();
+    expect(goldPriceSlotFor(at10)).toBe("10:00");
+    expect(goldPriceSlotFor(at13)).toBe("13:00");
+    expect(goldPriceSlotFor(at16)).toBe("16:00");
+  });
+
+  it("skips outside the schedule without calling the source", async () => {
+    const directory = await temporaryDirectory();
+    const store = createFileGoldPriceStore({ directory });
+    let calls = 0;
+    const adapter = createFixtureGoldPriceAdapter(() => {
+      calls++;
+      return { points: [] };
+    });
+    const job = createGoldPriceJob({ adapter, store });
+
+    const report = await job.run(new Date("2026-12-18T02:00:00.000Z"));
+
+    expect(report).toMatchObject({
+      status: "skipped",
+      reason: "outside-schedule",
+      slot: null,
+      mode: null,
+      published: false,
+    });
+    expect(calls).toBe(0);
+    expect(await store.read("2026-12-18")).toBeNull();
+  });
+});
+
+describe("daily gold price job publication", () => {
+  it("handles AC21 late, duplicate, corrupt, partial retry and source dates", async () => {
+    const directory = await temporaryDirectory();
+    const store = createFileGoldPriceStore({ directory });
+    const calls: Array<{ brands: GoldPriceBrand[]; at: string }> = [];
+    const reports: GoldPriceJobReport[] = [];
+    const adapter = createFixtureGoldPriceAdapter(({ brands, now }) => {
+      calls.push({ brands: [...brands], at: now.toISOString() });
+      const callNumber = calls.length;
+      if (callNumber === 1) {
+        return {
+          points: [
+            point("ANTAM", "2026-12-18", 2_500_000, 2_200_000),
+            point("ANTAM", "2026-12-18", 2_500_000, 2_200_000),
+            { ...point("Galeri 24", "2026-12-18", 0, 2_100_000) },
+          ],
+          failures: [{ brand: "UBS", reason: "Sumber terlambat" }],
+          quota: { limit: 30, remaining: 29, used: 1 },
+        };
+      }
+      if (callNumber === 2) {
+        return {
+          points: [
+            point("UBS", "2026-12-18", 2_450_000, 2_150_000),
+            point("Galeri 24", "2026-12-17", 2_390_000, 2_090_000),
+          ],
+          quota: { limit: 30, remaining: 28, used: 2 },
+        };
+      }
+      return {
+        points: [point("Galeri 24", "2026-12-18", 2_400_000, 2_100_000)],
+        quota: { limit: 30, remaining: 27, used: 3 },
+      };
+    });
+    const job = createGoldPriceJob({
+      adapter,
+      store,
+      onReport: (report) => {
+        reports.push(report);
+      },
+    });
+
+    const initial = await job.run(at10);
+    expect(initial).toMatchObject({
+      status: "completed",
+      published: true,
+      slot: "10:00",
+      mode: "initial",
+      requestedBrands: ["ANTAM", "UBS", "Galeri 24"],
+      quota: { limit: 30, remaining: 29, used: 1 },
+    });
+    expect(initial.brands.ANTAM).toEqual({
+      status: "updated",
+      publishedDate: "2026-12-18",
+      reason: null,
+    });
+    expect(initial.brands.UBS).toMatchObject({
+      status: "failed",
+      reason: "Sumber terlambat",
+    });
+    expect(initial.brands["Galeri 24"]?.status).toBe("failed");
+    expect(initial.failures).toHaveLength(2);
+    const afterInitial = await store.read("2026-12-18");
+    expect(afterInitial?.prices).toHaveLength(1);
+    expect(afterInitial?.prices[0]).toMatchObject({
+      brand: "ANTAM",
+      publishedDate: "2026-12-18",
+      fetchedAt: at10.toISOString(),
+    });
+
+    const retry13 = await job.run(at13);
+    expect(retry13.status).toBe("completed");
+    expect(retry13.requestedBrands).toEqual(["UBS", "Galeri 24"]);
+    expect(retry13.brands.ANTAM).toEqual({
+      status: "current",
+      publishedDate: "2026-12-18",
+      reason: null,
+    });
+    expect(retry13.brands.UBS).toMatchObject({
+      status: "updated",
+      publishedDate: "2026-12-18",
+    });
+    expect(retry13.brands["Galeri 24"]).toMatchObject({
+      status: "updated",
+      publishedDate: "2026-12-17",
+    });
+
+    const retry16 = await job.run(at16);
+    expect(retry16.status).toBe("completed");
+    expect(retry16.requestedBrands).toEqual(["Galeri 24"]);
+    expect(retry16.brands.ANTAM?.status).toBe("current");
+    expect(retry16.brands.UBS?.status).toBe("current");
+    expect(retry16.brands["Galeri 24"]).toMatchObject({
+      status: "updated",
+      publishedDate: "2026-12-18",
+    });
+
+    expect(calls.map((call) => call.brands)).toEqual([
+      ["ANTAM", "UBS", "Galeri 24"],
+      ["UBS", "Galeri 24"],
+      ["Galeri 24"],
+    ]);
+    expect(reports).toHaveLength(3);
+    const finalFile = await store.read("2026-12-18");
+    expect(
+      finalFile?.prices.map((price) => [price.brand, price.publishedDate]),
+    ).toEqual([
+      ["ANTAM", "2026-12-18"],
+      ["UBS", "2026-12-18"],
+      ["Galeri 24", "2026-12-17"],
+      ["Galeri 24", "2026-12-18"],
+    ]);
+    expect(await nodeFs.readdir(directory)).not.toContain(
+      "gold-prices.json.lock",
+    );
+  });
+
+  it("prevents overlapping duplicate jobs and keeps each brand/date unique", async () => {
+    const directory = await temporaryDirectory();
+    const store = createFileGoldPriceStore({ directory });
+    let calls = 0;
+    let markStarted: () => void = () => {};
+    const started = new Promise<void>((resolve) => {
+      markStarted = resolve;
+    });
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const adapter: GoldPriceSourceAdapter = createFixtureGoldPriceAdapter(
+      async ({ brands }) => {
+        calls++;
+        if (calls === 1) {
+          markStarted();
+          await gate;
+        }
+        return {
+          points: brands.map((brand, index) =>
+            point(
+              brand,
+              "2026-12-18",
+              2_500_000 + index * 1_000,
+              2_200_000 + index * 1_000,
+            ),
+          ),
+        };
+      },
+    );
+    const job = createGoldPriceJob({ adapter, store });
+
+    const firstPromise = job.run(at10);
+    await started;
+    const duplicate = await job.run(at10);
+    expect(duplicate).toMatchObject({
+      status: "skipped",
+      reason: "locked",
+      published: false,
+    });
+    expect(calls).toBe(1);
+    expect(await store.read("2026-12-18")).toBeNull();
+
+    release();
+    const first = await firstPromise;
+    expect(first.status).toBe("completed");
+    expect(first.published).toBe(true);
+
+    const second = await job.run(at10);
+    expect(second.status).toBe("completed");
+    expect(calls).toBe(2);
+    const file = await store.read("2026-12-18");
+    expect(file?.prices).toHaveLength(3);
+    expect(
+      new Set(
+        file?.prices.map((price) => `${price.brand}|${price.publishedDate}`),
+      ).size,
+    ).toBe(3);
+
+    const retryWithNothingLeft = await job.run(at13);
+    expect(retryWithNothingLeft).toMatchObject({
+      status: "skipped",
+      reason: "up-to-date",
+      published: false,
+      requestedBrands: [],
+    });
+    expect(calls).toBe(2);
+  });
+
+  it("preserves the last valid file on write failure and restores corrupt primary from backup", async () => {
+    const directory = await temporaryDirectory();
+    const baselineStore = createFileGoldPriceStore({ directory });
+    const baselineJob = createGoldPriceJob({
+      adapter: createFixtureGoldPriceAdapter(() => ({
+        points: completePoints("2026-12-18"),
+      })),
+      store: baselineStore,
+    });
+    await baselineJob.run(at10);
+    const baseline = await baselineStore.read("2026-12-18");
+    expect(baseline?.prices).toHaveLength(3);
+
+    const primaryPath = join(directory, "gold-prices.json");
+    let failPrimaryRename = true;
+    const failingFs: GoldPriceFileSystem = {
+      mkdir: nodeFs.mkdir,
+      readFile: nodeFs.readFile,
+      writeFile: nodeFs.writeFile,
+      unlink: nodeFs.unlink,
+      open: nodeFs.open,
+      rename: async (
+        from: Parameters<typeof nodeFs.rename>[0],
+        to: Parameters<typeof nodeFs.rename>[1],
+      ) => {
+        if (failPrimaryRename && String(to) === primaryPath) {
+          failPrimaryRename = false;
+          throw Object.assign(new Error("Ruang disk penuh"), {
+            code: "ENOSPC",
+          });
+        }
+        return nodeFs.rename(from, to);
+      },
+    };
+    const failingStore = createFileGoldPriceStore({
+      directory,
+      fs: failingFs,
+    });
+    const nextDay = new Date("2026-12-19T03:00:00.000Z");
+    const nextDayAdapter = createFixtureGoldPriceAdapter(() => ({
+      points: completePoints("2026-12-19"),
+    }));
+    const failingJob = createGoldPriceJob({
+      adapter: nextDayAdapter,
+      store: failingStore,
+    });
+
+    const failed = await failingJob.run(nextDay);
+    expect(failed).toMatchObject({ status: "failed", published: false });
+    expect(failed.reason).toContain("Gagal menerbitkan");
+    expect(await baselineStore.read("2026-12-19")).toEqual(baseline);
+    expect(
+      (await nodeFs.readdir(directory)).filter(
+        (name) => name.endsWith(".tmp") || name.endsWith(".lock"),
+      ),
+    ).toEqual([]);
+
+    const retryJob = createGoldPriceJob({
+      adapter: nextDayAdapter,
+      store: baselineStore,
+    });
+    const retried = await retryJob.run(nextDay);
+    expect(retried).toMatchObject({ status: "completed", published: true });
+    const afterRetry = await baselineStore.read("2026-12-19");
+    expect(afterRetry?.prices).toHaveLength(6);
+
+    await nodeFs.writeFile(primaryPath, "bukan json", "utf8");
+    const restoredReport = await retryJob.run(
+      new Date("2026-12-19T06:00:00.000Z"),
+    );
+    expect(restoredReport).toMatchObject({
+      status: "skipped",
+      reason: "up-to-date",
+    });
+    const restoredRaw = await nodeFs.readFile(primaryPath, "utf8");
+    expect(JSON.parse(restoredRaw)).toEqual(afterRetry);
+  });
+});

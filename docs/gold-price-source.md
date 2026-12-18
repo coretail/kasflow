@@ -48,3 +48,14 @@ Sesuai batas prompt, C2–C4 dikerjakan dengan adapter fixture untuk pengujian t
 - Tidak ada akun atau kunci API yang dibuat, tidak ada respons API terautentikasi yang diambil, dan tidak ada pengujian kuota atau laju yang dijalankan.
 - Halaman syarat Galeri 24 tidak ditemukan pada jalur yang dicoba; izin penggunaan tidak boleh disimpulkan dari `robots.txt`.
 - Dokumen ini bukan nasihat hukum dan tidak menjamin perubahan syarat atau harga setelah tanggal pemeriksaan.
+
+## Bukti perbandingan preview (C2)
+
+Diperiksa kembali: 18 Desember 2026. Karena belum ada sumber dengan hak penggunaan dan publikasi ulang yang terverifikasi serta belum ada URL preview publik, perbandingan hasil job dengan sumber asli belum dapat dijalankan.
+
+| Tanggal publikasi | Sumber | Hasil aktual | Status |
+| --- | --- | --- | --- |
+| 18 Desember 2026 | Galeri 24 dan Emas API ID | Tidak ada pengambilan otomatis; layanan berjalan dengan fixture | Tertunda |
+| 17 Desember 2026 | Galeri 24 dan Emas API ID | Tidak ada pengambilan otomatis; layanan berjalan dengan fixture | Tertunda |
+
+Hasil uji fixture bukan bukti kesesuaian dengan sumber nyata. Bukti dua tanggal publikasi berbeda tetap ditandai tertunda sampai ada izin sumber dan lingkungan preview terpisah.
