@@ -52,10 +52,6 @@ import {
 
 type FormDraft = GoldTransactionDraft & { customBrand: string };
 type Field = keyof FormDraft;
-const previewIdentity = {
-  id: "ffffffff-ffff-4fff-8fff-ffffffffffff",
-  createdAt: "9999-12-31T23:59:59.999Z",
-};
 type TransactionPreview = ReturnType<typeof previewGoldTransaction>;
 
 function TransactionImpact({ preview }: { preview: TransactionPreview }) {
@@ -130,6 +126,7 @@ function GoldTransactionForm({
     notes: existing?.notes ?? "",
   }));
   const [draft, setDraft] = useState(initial);
+  const [createId] = useState(() => crypto.randomUUID());
   const [issues, setIssues] = useState<{
     field?: Field;
     text: string;
@@ -248,7 +245,7 @@ function GoldTransactionForm({
           profile.settings!.startDate,
           today,
           data,
-          previewIdentity,
+          { id: createId, createdAt: new Date().toISOString() },
         );
     } catch (error) {
       previewFailure = error;
@@ -305,7 +302,7 @@ function GoldTransactionForm({
             profile.settings!.startDate,
             now,
             data,
-            previewIdentity,
+            { id: createId, createdAt: new Date().toISOString() },
           );
         impact = goldTransactionImpact(visible);
       }
@@ -328,6 +325,7 @@ function GoldTransactionForm({
         );
       else if (impact)
         await createGoldTransaction(repo, operation.current, data, now, {
+          id: createId,
           approved: impact,
         });
       allowExit.current = true;
@@ -344,7 +342,7 @@ function GoldTransactionForm({
             repo,
             data,
             todayInJakarta(new Date()),
-            previewIdentity,
+            { id: createId, createdAt: new Date().toISOString() },
           );
           setChangedCreate(latest);
           setReviewOpen(true);

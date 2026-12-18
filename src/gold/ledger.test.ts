@@ -471,3 +471,148 @@ it("rejects stale sale previews when another connection changes or exhausts bran
     goldBalances(after.goldOpenings, after.transactions).byBrand.get("ANTAM"),
   ).toBe(5000);
 });
+
+it("uses real ordering metadata when the device clock moves backward on the same date", async () => {
+  const { repo, accountId } = await setup();
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-15T03:00:00.000Z"));
+  await createGoldTransaction(
+    repo,
+    crypto.randomUUID(),
+    draft(accountId, "gold_buy"),
+    today,
+  );
+  const profile = await readProfile(repo, today);
+  const sale = draft(accountId, "gold_sell");
+  const saleId = crypto.randomUUID();
+  vi.setSystemTime(new Date("2026-12-15T02:59:00.000Z"));
+  expect(() =>
+    previewGoldTransaction(
+      profile.goldOpenings,
+      profile.transactions,
+      profile.accounts,
+      profile.settings!.startDate,
+      today,
+      sale,
+      { id: saleId, createdAt: new Date().toISOString() },
+    ),
+  ).toThrow(/ANTAM tidak cukup pada 2026-12-15/);
+  await expect(
+    createGoldTransaction(repo, crypto.randomUUID(), sale, today, {
+      id: saleId,
+    }),
+  ).rejects.toMatchObject({
+    field: "weight",
+    brand: "ANTAM",
+    date: today,
+  });
+  const after = await readProfile(repo, today);
+  expect(after.transactions).toHaveLength(1);
+  expect(goldBalances(after.goldOpenings, after.transactions).total).toBe(1250);
+});
+
+it("matches preview and commit ordering when the clock moves forward with shared metadata", async () => {
+  const { repo, accountId } = await setup();
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-15T03:00:00.000Z"));
+  const buyId = "10000000-0000-4000-8000-000000000000";
+  await createGoldTransaction(
+    repo,
+    crypto.randomUUID(),
+    draft(accountId, "gold_buy"),
+    today,
+    { id: buyId },
+  );
+  const profile = await readProfile(repo, today);
+  const buy = profile.transactions[0]!;
+  expect(buy).toMatchObject({
+    id: buyId,
+    createdAt: "2026-12-15T03:00:00.000Z",
+  });
+  vi.setSystemTime(new Date("2026-12-15T03:05:00.000Z"));
+  const sale = draft(accountId, "gold_sell");
+  const saleId = "20000000-0000-4000-8000-000000000000";
+  const identity = { id: saleId, createdAt: new Date().toISOString() };
+  const preview = previewGoldTransaction(
+    profile.goldOpenings,
+    profile.transactions,
+    profile.accounts,
+    profile.settings!.startDate,
+    today,
+    sale,
+    identity,
+  );
+  expect(preview.afterGold.total).toBe(1000);
+  await createGoldTransaction(repo, crypto.randomUUID(), sale, today, {
+    id: saleId,
+  });
+  const after = await readProfile(repo, today);
+  const storedSale = after.transactions.find((row) => row.kind === "gold_sell");
+  expect(storedSale).toMatchObject({
+    id: saleId,
+    createdAt: identity.createdAt,
+    amount: 52_500,
+    gold: { brand: "ANTAM", weightUnits: 250, pricePerGram: 2_100_000 },
+  });
+  expect(goldBalances(after.goldOpenings, after.transactions).total).toBe(
+    preview.afterGold.total,
+  );
+});
+
+it("orders identical createdAt values by ID for both preview and commit", async () => {
+  const { repo, accountId } = await setup();
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-15T03:00:00.000Z"));
+  const buyId = "10000000-0000-4000-8000-000000000000";
+  await createGoldTransaction(
+    repo,
+    crypto.randomUUID(),
+    draft(accountId, "gold_buy"),
+    today,
+    { id: buyId },
+  );
+  const profile = await readProfile(repo, today);
+  const buy = profile.transactions[0]!;
+  const sale = draft(accountId, "gold_sell");
+  const beforeId = "00000000-0000-4000-8000-000000000000";
+  expect(() =>
+    previewGoldTransaction(
+      profile.goldOpenings,
+      profile.transactions,
+      profile.accounts,
+      profile.settings!.startDate,
+      today,
+      sale,
+      { id: beforeId, createdAt: buy.createdAt },
+    ),
+  ).toThrow(/ANTAM tidak cukup pada 2026-12-15/);
+  await expect(
+    createGoldTransaction(repo, crypto.randomUUID(), sale, today, {
+      id: beforeId,
+    }),
+  ).rejects.toMatchObject({
+    field: "weight",
+    brand: "ANTAM",
+    date: today,
+  });
+  const afterId = "20000000-0000-4000-8000-000000000000";
+  const preview = previewGoldTransaction(
+    profile.goldOpenings,
+    profile.transactions,
+    profile.accounts,
+    profile.settings!.startDate,
+    today,
+    sale,
+    { id: afterId, createdAt: buy.createdAt },
+  );
+  expect(preview.afterGold.total).toBe(1000);
+  await createGoldTransaction(repo, crypto.randomUUID(), sale, today, {
+    id: afterId,
+  });
+  const after = await readProfile(repo, today);
+  expect(after.transactions).toHaveLength(2);
+  expect(
+    after.transactions.find((row) => row.kind === "gold_sell"),
+  ).toMatchObject({ id: afterId, createdAt: buy.createdAt });
+  expect(goldBalances(after.goldOpenings, after.transactions).total).toBe(1000);
+});
