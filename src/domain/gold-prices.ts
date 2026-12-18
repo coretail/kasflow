@@ -18,7 +18,7 @@ const calendarDate = z.iso.date().refine((date) => date >= "0001-01-01", {
 const timestamp = z.iso.datetime();
 const rupiahPerGram = z.int().positive();
 
-const goldPricePointSchema = z.strictObject({
+export const goldPricePointSchema = z.strictObject({
   brand: z.enum(GOLD_PRICE_BRANDS),
   source: z.string().trim().min(1),
   publishedDate: calendarDate,

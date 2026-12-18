@@ -19,9 +19,20 @@ Status: mekanisme layanan diuji tertutup dengan adapter fixture. Belum ada host 
 
 Setiap proses mengembalikan laporan terstruktur berisi status, alasan, slot, daftar merek yang diminta, status dan tanggal publikasi per merek, kegagalan per merek, serta kuota dari adapter. Laporan dapat diteruskan melalui `onReport` ke log atau pemantauan host. Tidak ada data pengguna yang dikirim atau disimpan dalam layanan.
 
+## Cache lokal dan pembaruan
+
+- Store publik `goldPriceCache` memakai kunci gabungan `[brand+publishedDate]` dan berada di luar `StoreName`, skema entitas pribadi, operasi keuangan, serta backup. Migrasi Dexie versi 3 membuat store ini kosong tanpa mengubah data pribadi lama, dan kegagalan upgrade dibatalkan tanpa reset.
+- Setiap baris cache mengikuti kontrak harga publik ditambah `generatedAt` berkas. Respons yang lebih lama dari `generatedAt` tersimpan ditolak sehingga respons terlambat tidak menimpa data lebih baru. Respons rusak, HTML fallback, HTTP gagal, dan koneksi terputus mempertahankan cache valid.
+- Aplikasi membaca cache segera melalui observasi IndexedDB, lalu mengambil satu berkas `/gold-prices.json` untuk semua pengguna. Permintaan memakai `GET`, `cache: "no-store"`, `credentials: "omit"`, `referrerPolicy: "no-referrer"`, header `Accept: application/json` saja, tanpa query maupun body. Permintaan bersamaan digabung dan divalidasi kontrak C1 sebelum ditulis.
+- Pemeriksaan otomatis berjalan saat aplikasi dibuka, saat `online`, saat aktif pada hari Jakarta baru melalui `useJakartaToday`, dan setelah jadwal publikasi 10.00, 13.00, dan 16.00 WIB dengan jeda 5 menit selama halaman terbuka. Listener dan timer dibersihkan saat provider dilepas. Aksi `refresh` pada `useGoldPrices` disediakan untuk tombol Perbarui.
+- Uji C3 mencakup profil baru offline, cache 4 hari, pergantian hari, respons terbalik, pemulihan online, URL/header/body publik, dan pembersihan listener/timer.
+
 ## Berkas
 
 - `src/gold/price-source.ts`: antarmuka adapter dan adapter fixture deterministik.
 - `src/gold/price-publication.ts`: validasi, penggabungan, koreksi, retensi, dan pemangkasan 30 hari.
 - `src/gold/price-job.ts`: slot jadwal, retry selektif, kunci, laporan, dan publikasi.
 - `src/gold/price-store.ts`: penyimpanan berkas atomik, cadangan, dan kunci.
+- `src/data/gold-price-cache.ts`: store publik IndexedDB, observasi, validasi, dan perlindungan respons terlambat.
+- `src/gold/price-refresh.ts`: pengambilan `/gold-prices.json`, validasi, opsi jaringan aman, dan jadwal pemeriksaan.
+- `src/gold/GoldPriceProvider.tsx`, `src/gold/gold-price-context.ts`: state cache, aksi Perbarui, listener, timer, dan hook `useGoldPrices`.
