@@ -67,10 +67,15 @@ export default function GoldDetail({
   const operation = useRef<string | null>(null);
   const saving = useRef(false);
   const account = profile.accounts.find((item) => item.id === row.accountId);
+  const canChange = account?.archivedAt === null;
 
   function startDelete() {
     setError("");
     operation.current = null;
+    if (!canChange) {
+      setError("Rekening transaksi ini sudah diarsipkan.");
+      return;
+    }
     try {
       const { impact } = previewGoldCorrection(
         {
@@ -170,7 +175,7 @@ export default function GoldDetail({
           </div>
         )}
       </dl>
-      {!hideAmounts && (
+      {!hideAmounts && canChange ? (
         <div className="account-actions">
           <Link
             className="control"
@@ -183,6 +188,12 @@ export default function GoldDetail({
             Hapus transaksi emas
           </button>
         </div>
+      ) : (
+        <p>
+          {hideAmounts
+            ? "Tampilkan nominal sebelum mengubah atau menghapus transaksi."
+            : "Rekening transaksi ini sudah diarsipkan. Transaksi tetap dapat dilihat di riwayat, tetapi tidak dapat diubah atau dihapus."}
+        </p>
       )}
       {!confirmation && error && (
         <p className="field-error" role="alert">

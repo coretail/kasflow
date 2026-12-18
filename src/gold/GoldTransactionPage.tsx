@@ -105,6 +105,12 @@ function GoldTransactionForm({
       ? location.state.returnNotice
       : undefined;
   const today = useJakartaToday();
+  const existingAccount = existing
+    ? profile.accounts.find((account) => account.id === existing.accountId)
+    : undefined;
+  const archivedExisting = Boolean(
+    existing && existingAccount?.archivedAt !== null,
+  );
   const [initial] = useState<FormDraft>(() => ({
     kind: existing?.kind ?? kind,
     brand:
@@ -154,14 +160,14 @@ function GoldTransactionForm({
   });
 
   useEffect(() => {
-    if (hideAmounts) return;
+    if (hideAmounts || archivedExisting) return;
     const frame = requestAnimationFrame(() => {
       const active = document.activeElement;
       if (active === document.body || active?.getAttribute("id") === "konten")
         weight.current?.focus();
     });
     return () => cancelAnimationFrame(frame);
-  }, [hideAmounts]);
+  }, [hideAmounts, archivedExisting]);
 
   useLayoutEffect(() => {
     if (!issues?.field) return;
@@ -396,8 +402,15 @@ function GoldTransactionForm({
   const activeAccounts = profile.accounts.filter(
     (account) => account.archivedAt === null,
   );
+  const selectedAccount = profile.accounts.find(
+    (account) => account.id === draft.accountId,
+  );
+  const archivedSelected =
+    !existing &&
+    Boolean(draft.accountId) &&
+    (selectedAccount === undefined || selectedAccount.archivedAt !== null);
   const returnTo = existing ? `${base}/${existing.id}` : "/emas";
-  if (!activeAccounts.length)
+  if (!activeAccounts.length && !existing)
     return (
       <section className="panel cash-editor">
         <p>Tambahkan rekening aktif sebelum mencatat transaksi emas.</p>
@@ -408,6 +421,18 @@ function GoldTransactionForm({
     );
   return (
     <section className="panel cash-editor" aria-label="Form transaksi emas">
+      {archivedExisting && (
+        <p role="alert" className="field-error">
+          Rekening transaksi ini sudah diarsipkan. Transaksi emas tidak dapat
+          diubah atau dihapus. Riwayat transaksi tetap dapat dibaca.
+        </p>
+      )}
+      {archivedSelected && (
+        <p role="alert" className="field-error">
+          Rekening yang dipilih sudah diarsipkan. Pilih rekening aktif lain
+          sebelum menyimpan.
+        </p>
+      )}
       {hideAmounts ? (
         <>
           <p>Tampilkan nominal untuk mengisi transaksi emas.</p>
@@ -429,7 +454,10 @@ function GoldTransactionForm({
           }}
           noValidate
         >
-          <fieldset className="cash-fields" disabled={pending}>
+          <fieldset
+            className="cash-fields"
+            disabled={pending || archivedExisting}
+          >
             <div className="account-field">
               <label htmlFor={`${id}-kind`}>Aksi</label>
               <select
@@ -548,6 +576,11 @@ function GoldTransactionForm({
                 onChange={(event) => change("accountId", event.target.value)}
               >
                 <option value="">Pilih rekening</option>
+                {selectedAccount && selectedAccount.archivedAt !== null && (
+                  <option value={selectedAccount.id} disabled>
+                    {selectedAccount.name} (arsip)
+                  </option>
+                )}
                 {activeAccounts.map((account) => (
                   <option key={account.id} value={account.id}>
                     {account.name}
@@ -618,7 +651,11 @@ function GoldTransactionForm({
             </button>
           )}
           <div className="account-actions">
-            <button className="primary-action" type="submit" disabled={pending}>
+            <button
+              className="primary-action"
+              type="submit"
+              disabled={pending || archivedExisting}
+            >
               {pending
                 ? "Menyimpan…"
                 : existing

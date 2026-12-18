@@ -4,7 +4,12 @@ import Dexie from "dexie";
 import { z } from "zod";
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 import { afterEach, expect, it } from "vitest";
-import { addAccount, readProfile, startProfile } from "../accounts/accounts";
+import {
+  addAccount,
+  archiveAccount,
+  readProfile,
+  startProfile,
+} from "../accounts/accounts";
 import { createDatabase, schemaV1 } from "../data/database";
 import { createLocalRepository } from "../data/repository";
 import { actualBalances, periodCashFlow } from "../domain/cash-flow";
@@ -474,4 +479,66 @@ it("preserves upgraded data although the older transaction contract rejects gold
   const reopened = createDatabase("gold-downgrade", options);
   databases.push(reopened);
   expect(await snapshot(createLocalRepository(reopened))).toEqual(before);
+});
+
+it("rejects corrections, deletions, and new transactions for archived accounts", async () => {
+  const { repo, cash, bank } = await setup();
+  await createGoldTransaction(
+    repo,
+    crypto.randomUUID(),
+    { ...buy(bank), weight: "0,5", pricePerGram: "2.000.000" },
+    today,
+  );
+  const accounts = (await snapshot(repo)).accounts;
+  const bankAccount = accounts.find((account) => account.id === bank)!;
+  await archiveAccount(
+    repo,
+    crypto.randomUUID(),
+    bankAccount,
+    new Date("2026-12-15T03:00:00.000Z"),
+  );
+  const state = await snapshot(repo);
+  const row = state.transactions[0]!;
+  const update = {
+    target: "transaction" as const,
+    action: "update" as const,
+    id: row.id,
+    revision: row.revision,
+    draft: { ...buy(bank), weight: "0,25" },
+  };
+  const remove = {
+    target: "transaction" as const,
+    action: "delete" as const,
+    id: row.id,
+    revision: row.revision,
+  };
+  expect(() => previewGoldCorrection(state, update, today)).toThrow(
+    /diarsipkan/,
+  );
+  expect(() => previewGoldCorrection(state, remove, today)).toThrow(
+    /diarsipkan/,
+  );
+  await expect(
+    createGoldTransaction(repo, crypto.randomUUID(), buy(bank), today),
+  ).rejects.toMatchObject({ field: "accountId" });
+  await expect(
+    commitGoldCorrection(
+      repo,
+      crypto.randomUUID(),
+      remove,
+      previewGoldCorrection(
+        {
+          ...state,
+          accounts: accounts.map((a) =>
+            a.id === bank ? { ...a, archivedAt: null } : a,
+          ),
+        },
+        remove,
+        today,
+      ).impact,
+      today,
+    ),
+  ).rejects.toMatchObject({ code: "account-archived" });
+  expect(await snapshot(repo)).toEqual(state);
+  expect(cash).toBeTruthy();
 });
