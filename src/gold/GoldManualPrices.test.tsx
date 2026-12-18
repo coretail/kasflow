@@ -704,7 +704,7 @@ it("switches a stored manual reference to arriving automatic on the same date", 
   ).toBeInTheDocument();
 });
 
-it("blocks navigation while saving and completes without discard dialog", async () => {
+it("blocks navigation while saving without offering discard and completes cleanly", async () => {
   let releaseCommit: () => void = () => {};
   const commitGate = new Promise<void>((resolve) => {
     releaseCommit = resolve;
@@ -716,9 +716,18 @@ it("blocks navigation while saving and completes without discard dialog", async 
     expect(screen.getByRole("button", { name: "Menyimpan…" })).toBeDisabled(),
   );
   fireEvent.click(screen.getByRole("link", { name: "Beranda" }));
-  const dialog = screen.getByRole("dialog", { name: "Buang perubahan?" });
-  fireEvent.click(within(dialog).getByRole("button", { name: "Batal" }));
+  const dialog = screen.getByRole("dialog", {
+    name: "Penyimpanan sedang berlangsung",
+  });
+  expect(
+    within(dialog).queryByRole("button", { name: "Buang perubahan" }),
+  ).not.toBeInTheDocument();
+  fireEvent.click(
+    within(dialog).getByRole("button", { name: "Tetap di sini" }),
+  );
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Menyimpan…" })).toBeDisabled();
+
   await act(async () => {
     releaseCommit();
   });
@@ -731,4 +740,113 @@ it("blocks navigation while saving and completes without discard dialog", async 
   expect(
     screen.getByRole("heading", { name: "Harga acuan manual" }),
   ).toBeInTheDocument();
+});
+
+it("releases a pending internal navigation after a delayed save succeeds without duplicate saves", async () => {
+  let releaseCommit: () => void = () => {};
+  const commitGate = new Promise<void>((resolve) => {
+    releaseCommit = resolve;
+  });
+  const { repo, db } = await setup({ commitGate });
+  const operationsBefore = await db.table("operations").count();
+  fillDraft();
+  fireEvent.click(screen.getByRole("button", { name: "Simpan harga manual" }));
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Menyimpan…" })).toBeDisabled(),
+  );
+  const form = screen
+    .getByRole("button", { name: "Menyimpan…" })
+    .closest("form") as HTMLFormElement;
+  fireEvent.submit(form);
+  fireEvent.click(screen.getByRole("link", { name: "Beranda" }));
+  expect(
+    screen.getByRole("dialog", { name: "Penyimpanan sedang berlangsung" }),
+  ).toBeInTheDocument();
+
+  await act(async () => {
+    releaseCommit();
+  });
+  await waitFor(() =>
+    expect(screen.getByText("Beranda tujuan")).toBeInTheDocument(),
+  );
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(await repo.list("goldManualPrices")).toHaveLength(1);
+  expect(await db.table("operations").count()).toBe(operationsBefore + 1);
+});
+
+it("preserves the draft and error after a delayed save failure during navigation", async () => {
+  let rejectCommit: (error: Error) => void = () => {};
+  const commitGate = new Promise<void>((_, reject) => {
+    rejectCommit = reject;
+  });
+  await setup({ commitGate });
+  fillDraft();
+  fireEvent.click(screen.getByRole("button", { name: "Simpan harga manual" }));
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Menyimpan…" })).toBeDisabled(),
+  );
+  fireEvent.click(screen.getByRole("link", { name: "Beranda" }));
+  const savingDialog = screen.getByRole("dialog", {
+    name: "Penyimpanan sedang berlangsung",
+  });
+  expect(
+    within(savingDialog).queryByRole("button", { name: "Buang perubahan" }),
+  ).not.toBeInTheDocument();
+
+  await act(async () => {
+    rejectCommit(new Error("Kegagalan sintetis"));
+  });
+  await waitFor(() =>
+    expect(screen.getAllByRole("alert").at(-1)).toHaveTextContent(
+      "Penyimpanan tidak dapat diakses",
+    ),
+  );
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(screen.getByLabelText("Buyback (Rp/gram)")).toHaveValue("2.150.000");
+  expect(
+    screen.getByRole("heading", { name: "Isi harga manual" }),
+  ).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("link", { name: "Beranda" }));
+  const discard = screen.getByRole("dialog", { name: "Buang perubahan?" });
+  fireEvent.click(within(discard).getByRole("button", { name: "Batal" }));
+  expect(screen.getAllByRole("alert").at(-1)).toHaveTextContent(
+    "Penyimpanan tidak dapat diakses",
+  );
+  expect(screen.getByLabelText("Buyback (Rp/gram)")).toHaveValue("2.150.000");
+});
+
+it("completes browser Back after a delayed save succeeds without discard dialog", async () => {
+  let releaseCommit: () => void = () => {};
+  const commitGate = new Promise<void>((resolve) => {
+    releaseCommit = resolve;
+  });
+  const { router, repo } = await setup({
+    commitGate,
+    initialEntries: ["/", "/emas"],
+    initialIndex: 1,
+  });
+  fillDraft();
+  fireEvent.click(screen.getByRole("button", { name: "Simpan harga manual" }));
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Menyimpan…" })).toBeDisabled(),
+  );
+  act(() => {
+    void router.navigate(-1);
+  });
+  const dialog = screen.getByRole("dialog", {
+    name: "Penyimpanan sedang berlangsung",
+  });
+  expect(
+    within(dialog).queryByRole("button", { name: "Buang perubahan" }),
+  ).not.toBeInTheDocument();
+
+  await act(async () => {
+    releaseCommit();
+  });
+  await waitFor(() =>
+    expect(screen.getByText("Beranda tujuan")).toBeInTheDocument(),
+  );
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(await repo.list("goldManualPrices")).toHaveLength(1);
 });

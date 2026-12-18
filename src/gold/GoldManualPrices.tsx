@@ -104,9 +104,14 @@ function ManualPriceEditor({
   const blocker = useBlocker(
     () => !allowExit.current && (dirty || saving.current),
   );
+  const blockerRef = useRef(blocker);
   useBeforeUnload((event) => {
     if (!allowExit.current && (dirty || saving.current)) event.preventDefault();
   });
+
+  useLayoutEffect(() => {
+    blockerRef.current = blocker;
+  }, [blocker]);
 
   useLayoutEffect(() => {
     heading.current?.focus();
@@ -167,8 +172,12 @@ function ManualPriceEditor({
         await createGoldManualPrice(repo, operation.current, data, today);
       }
       allowExit.current = true;
+      const latestBlocker = blockerRef.current;
+      if (latestBlocker.state === "blocked") latestBlocker.proceed();
       onDone();
     } catch (failure) {
+      const latestBlocker = blockerRef.current;
+      if (latestBlocker.state === "blocked") latestBlocker.reset();
       report(failure);
     } finally {
       saving.current = false;
@@ -326,7 +335,21 @@ function ManualPriceEditor({
           </div>
         </form>
       )}
-      {(discard || blocker.state === "blocked") && (
+      {pending && blocker.state === "blocked" && (
+        <ConfirmDialog
+          title="Penyimpanan sedang berlangsung"
+          action="Tetap di sini"
+          hideCancel
+          onCancel={() => blocker.reset()}
+          onConfirm={() => blocker.reset()}
+        >
+          <p>
+            Harga manual sedang disimpan. Tunggu sampai selesai sebelum
+            meninggalkan halaman.
+          </p>
+        </ConfirmDialog>
+      )}
+      {!pending && (discard || blocker.state === "blocked") && (
         <ConfirmDialog
           title="Buang perubahan?"
           action="Buang perubahan"
