@@ -1346,3 +1346,184 @@ describe("gold price store execution isolation and cleanup", () => {
     ).toEqual(expected);
   });
 });
+
+describe("gold price restore and backup sync fencing", () => {
+  function newPriceFile(generatedAt: string, sellPerGram: number) {
+    const file = structuredClone(completeGoldPrices);
+    file.generatedAt = generatedAt;
+    for (const price of file.prices) {
+      price.fetchedAt = generatedAt;
+    }
+    file.prices[0]!.sellPerGram = sellPerGram;
+    return file;
+  }
+
+  it("fences backup restoration delayed before writing its temp file", async () => {
+    const directory = await temporaryDirectory();
+    const primaryPath = join(directory, "gold-prices.json");
+    const backupPath = join(directory, "gold-prices.json.last-valid");
+    await nodeFs.writeFile(primaryPath, "bukan json", "utf8");
+    await nodeFs.writeFile(
+      backupPath,
+      JSON.stringify(completeGoldPrices),
+      "utf8",
+    );
+    const state = { now: new Date("2026-12-18T03:00:00.000Z") };
+    let markWriteStarted: () => void = () => {};
+    const writeStarted = new Promise<void>((resolve) => {
+      markWriteStarted = resolve;
+    });
+    let releaseWrite: () => void = () => {};
+    const writeGate = new Promise<void>((resolve) => {
+      releaseWrite = resolve;
+    });
+    let paused = false;
+    const oldFs: GoldPriceFileSystem = {
+      mkdir: nodeFs.mkdir,
+      readFile: nodeFs.readFile,
+      readdir: nodeFs.readdir,
+      unlink: nodeFs.unlink,
+      open: nodeFs.open,
+      stat: nodeFs.stat,
+      rename: nodeFs.rename,
+      writeFile: (async (path: string, data: string, options?: unknown) => {
+        if (
+          !paused &&
+          String(path).startsWith(`${primaryPath}.`) &&
+          String(path).endsWith(".tmp")
+        ) {
+          paused = true;
+          markWriteStarted();
+          await writeGate;
+        }
+        return nodeFs.writeFile(path, data, options as never);
+      }) as unknown as GoldPriceFileSystem["writeFile"],
+    };
+    const oldStore = createFileGoldPriceStore({
+      directory,
+      fs: oldFs,
+      clock: () => state.now,
+      lockLeaseMs: 1_000,
+    });
+    const newStore = createFileGoldPriceStore({
+      directory,
+      clock: () => state.now,
+      lockLeaseMs: 1_000,
+    });
+    const oldRead = oldStore
+      .withLock(() => oldStore.read("2026-12-18", state.now))
+      .catch((error: unknown) => error);
+    await writeStarted;
+
+    state.now = new Date("2026-12-18T03:00:05.000Z");
+    const newFile = newPriceFile("2026-12-18T03:00:05.000Z", 2_600_000);
+    await expect(
+      newStore.withLock(async () => {
+        await newStore.publish(newFile, {
+          today: "2026-12-18",
+          now: state.now,
+        });
+        return "new";
+      }),
+    ).resolves.toEqual({ acquired: true, value: "new" });
+
+    releaseWrite();
+    const oldResult = await oldRead;
+    expect(oldResult).toMatchObject({ acquired: true });
+    expect(JSON.parse(await nodeFs.readFile(primaryPath, "utf8"))).toEqual(
+      newFile,
+    );
+    expect(JSON.parse(await nodeFs.readFile(backupPath, "utf8"))).toEqual(
+      newFile,
+    );
+    expect(
+      JSON.parse(await nodeFs.readFile(primaryPath, "utf8")).prices[0]
+        .sellPerGram,
+    ).toBe(2_600_000);
+  });
+
+  it("keeps publication success when lease expires after primary rename before backup sync", async () => {
+    const directory = await temporaryDirectory();
+    const primaryPath = join(directory, "gold-prices.json");
+    const backupPath = join(directory, "gold-prices.json.last-valid");
+    const state = { now: new Date("2026-12-18T03:00:00.000Z") };
+    let markPrimaryRenamed: () => void = () => {};
+    const primaryRenamed = new Promise<void>((resolve) => {
+      markPrimaryRenamed = resolve;
+    });
+    let releaseBackup: () => void = () => {};
+    const backupGate = new Promise<void>((resolve) => {
+      releaseBackup = resolve;
+    });
+    let paused = false;
+    const oldFs: GoldPriceFileSystem = {
+      mkdir: nodeFs.mkdir,
+      readFile: nodeFs.readFile,
+      readdir: nodeFs.readdir,
+      writeFile: nodeFs.writeFile,
+      unlink: nodeFs.unlink,
+      open: nodeFs.open,
+      stat: nodeFs.stat,
+      rename: async (from, to) => {
+        if (!paused && String(to) === primaryPath) {
+          const result = await nodeFs.rename(from, to);
+          paused = true;
+          markPrimaryRenamed();
+          await backupGate;
+          return result;
+        }
+        return nodeFs.rename(from, to);
+      },
+    };
+    const oldStore = createFileGoldPriceStore({
+      directory,
+      fs: oldFs,
+      clock: () => state.now,
+      lockLeaseMs: 1_000,
+    });
+    const newStore = createFileGoldPriceStore({
+      directory,
+      clock: () => state.now,
+      lockLeaseMs: 1_000,
+    });
+    const oldJob = createGoldPriceJob({
+      adapter: createFixtureGoldPriceAdapter(() => ({
+        points: completePoints("2026-12-18"),
+      })),
+      store: oldStore,
+      clock: () => state.now,
+    });
+    const oldReport = oldJob.run(at10);
+    await primaryRenamed;
+
+    state.now = new Date("2026-12-18T03:00:05.000Z");
+    const newFile = newPriceFile("2026-12-18T03:00:05.000Z", 2_600_000);
+    await expect(
+      newStore.withLock(async () => {
+        await newStore.publish(newFile, {
+          today: "2026-12-18",
+          now: state.now,
+        });
+        return "new";
+      }),
+    ).resolves.toEqual({ acquired: true, value: "new" });
+
+    releaseBackup();
+    const report = await oldReport;
+    expect(report).toMatchObject({
+      status: "completed",
+      failureKind: null,
+      published: true,
+    });
+    expect(JSON.parse(await nodeFs.readFile(primaryPath, "utf8"))).toEqual(
+      newFile,
+    );
+    expect(JSON.parse(await nodeFs.readFile(backupPath, "utf8"))).toEqual(
+      newFile,
+    );
+    expect(
+      JSON.parse(await nodeFs.readFile(primaryPath, "utf8")).prices[0]
+        .sellPerGram,
+    ).toBe(2_600_000);
+  });
+});

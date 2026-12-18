@@ -148,6 +148,7 @@ export function createFileGoldPriceStore({
     target: string,
     raw: string,
     owner?: string,
+    beforeRename?: () => Promise<void>,
   ) {
     const temp = owner
       ? `${target}.${owner}.tmp`
@@ -156,6 +157,7 @@ export function createFileGoldPriceStore({
     try {
       await fs.writeFile(temp, raw, { encoding: "utf8", flag: "wx" });
       pending = true;
+      if (beforeRename) await beforeRename();
       await fs.rename(temp, target);
       pending = false;
     } finally {
@@ -403,8 +405,9 @@ export function createFileGoldPriceStore({
         if (lock) {
           try {
             await assertLockOwned(lock);
-            await writeRawAtomically(primaryPath, backup.raw, lock.owner);
-            await assertLockOwned(lock);
+            await writeRawAtomically(primaryPath, backup.raw, lock.owner, () =>
+              assertLockOwned(lock),
+            );
           } catch {
             // Keep serving the valid backup without overwriting a newer file.
           }
@@ -451,14 +454,15 @@ export function createFileGoldPriceStore({
         primaryPending = false;
 
         try {
+          await assertLockOwned(lock);
           await fs.rename(backupTemp, backupPath);
           backupPending = false;
         } catch {
+          // Primary rename is the publication commit point. A backup sync
+          // failure after that point must not change job status, and an old
+          // owner must not overwrite a newer backup.
           await cleanupTemp(fs, backupTemp);
           backupPending = false;
-          await assertLockOwned(lock);
-          // The primary publication is already committed; keep the previous
-          // valid backup rather than reporting a false failure.
         }
       } catch (error) {
         if (primaryPending) await cleanupTemp(fs, primaryTemp);
