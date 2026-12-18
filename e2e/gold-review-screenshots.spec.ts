@@ -61,6 +61,47 @@ async function seedGold(page: Page) {
   await transaction(page, "Beli", "ANTAM", "0,3", "2026-12-15");
 }
 
+async function simulateOtherPurchase(page: Page) {
+  await page.evaluate(async () => {
+    const request = indexedDB.open("kasflow");
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const account = await new Promise<{ id: string }>((resolve, reject) => {
+      const req = db.transaction("accounts").objectStore("accounts").getAll();
+      req.onsuccess = () => resolve(req.result[0] as { id: string });
+      req.onerror = () => reject(req.error);
+    });
+    const now = new Date().toISOString();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction("transactions", "readwrite");
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.objectStore("transactions").put({
+        id: crypto.randomUUID(),
+        kind: "gold_buy",
+        accountId: account.id,
+        amount: 2000000,
+        date: "2026-12-16",
+        title: "Beli emas ANTAM",
+        notes: null,
+        gold: { brand: "ANTAM", weightUnits: 10000, pricePerGram: 2000000 },
+        categoryId: null,
+        destinationId: null,
+        liabilityId: null,
+        fee: 0,
+        createdAt: now,
+        updatedAt: now,
+        revision: 1,
+      });
+    });
+    db.close();
+    const form = document.querySelector("form");
+    form?.requestSubmit();
+  });
+}
+
 test("captures review-fix evidence screenshots", async ({ browser }) => {
   test.skip(
     process.env.KASFLOW_CAPTURE_REVIEW !== "1",
@@ -212,6 +253,79 @@ test("captures review-fix evidence screenshots", async ({ browser }) => {
     await expect(weight).toBeFocused();
     await page.screenshot({
       path: `${screenshotDir}/opening-validation-field.png`,
+      fullPage: true,
+    });
+    await context.close();
+  }
+
+  {
+    const { context, page } = await openPage(browser, {
+      width: 390,
+      height: 844,
+    });
+    await setup(page);
+    await page.getByRole("link", { name: "Beli emas", exact: true }).click();
+    await page.getByLabel("Berat (gram)").fill("1");
+    await page.getByLabel("Harga saat transaksi (Rp/gram)").fill("2000000");
+    await expect(
+      page.getByRole("region", { name: "Pratinjau transaksi emas" }),
+    ).toContainText("Setelah Rp0");
+    await simulateOtherPurchase(page);
+    await expect(
+      page.getByRole("dialog", { name: "Saldo berubah sejak pratinjau" }),
+    ).toBeVisible();
+    await page.screenshot({
+      path: `${screenshotDir}/stale-impact-review-dialog.png`,
+    });
+    await context.close();
+  }
+
+  {
+    const { context, page } = await openPage(browser, {
+      width: 1440,
+      height: 900,
+    });
+    await setup(page);
+    await transaction(page, "Beli", "ANTAM", "1", "2026-12-16");
+    await page.goto("/pengaturan");
+    await page.getByRole("button", { name: "Arsipkan Tunai" }).click();
+    await page.getByRole("button", { name: "Konfirmasi arsip" }).click();
+    await expect(page.getByText("Rekening diarsipkan.")).toBeVisible();
+    await page.goto("/emas");
+    await page
+      .getByRole("region", { name: "Riwayat emas" })
+      .getByRole("link", { name: /Beli emas ANTAM/ })
+      .click();
+    const detail = page.getByRole("region", { name: "Rincian transaksi emas" });
+    await expect(detail.getByText(/sudah diarsipkan/)).toBeVisible();
+    await page.screenshot({
+      path: `${screenshotDir}/archived-account-detail.png`,
+      fullPage: true,
+    });
+    await context.close();
+  }
+
+  {
+    const { context, page } = await openPage(browser, {
+      width: 390,
+      height: 844,
+    });
+    await setup(page);
+    await createOpening(page, "UBS", "1");
+    await transaction(page, "Beli", "UBS", "0,25", "2026-12-16");
+    const history = page.getByRole("region", { name: "Riwayat emas" });
+    await history.getByLabel("Filter merek").selectOption("UBS");
+    await history.getByLabel("Filter aksi").selectOption("gold_buy");
+    await page.getByRole("link", { name: "Beli emas", exact: true }).click();
+    await page.getByLabel("Berat (gram)").fill("0,5");
+    await page.getByRole("link", { name: "Kembali", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Buang perubahan?" });
+    await dialog.getByRole("button", { name: "Buang perubahan" }).click();
+    await expect(page).toHaveURL(/\/emas$/);
+    await expect(history.getByLabel("Filter merek")).toHaveValue("UBS");
+    await expect(history.getByLabel("Filter aksi")).toHaveValue("gold_buy");
+    await page.screenshot({
+      path: `${screenshotDir}/navigation-filter-preserved.png`,
       fullPage: true,
     });
     await context.close();
