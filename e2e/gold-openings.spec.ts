@@ -272,3 +272,30 @@ test("deletes an opening only after confirmation", async ({ page }) => {
   await page.reload();
   await expect(page.getByText("Sudah punya emas?")).toBeVisible();
 });
+
+test("keeps a failed opening draft and validation across privacy toggles", async ({
+  page,
+}) => {
+  await setup(page);
+  await page.getByRole("button", { name: "Catat saldo awal" }).click();
+  const weight = page.getByLabel("Berat (gram)");
+  await weight.fill("0,00001");
+  await page.getByRole("button", { name: "Simpan saldo awal" }).click();
+  await expect(page.getByRole("alert")).toContainText("empat desimal");
+  await expect(weight).toBeFocused();
+  expect((await readStores(page)).openings).toHaveLength(0);
+
+  const privacy = page.getByRole("button", { name: "Sembunyikan nominal" });
+  await privacy.click();
+  await expect(weight).toHaveCount(0);
+  await expect(page.locator("main")).not.toContainText("0,00001");
+  await privacy.click();
+  await expect(weight).toHaveValue("0,00001");
+  await expect(page.getByRole("alert")).toContainText("empat desimal");
+  await expect(weight).not.toBeFocused();
+
+  await weight.fill("1");
+  await page.getByRole("button", { name: "Simpan saldo awal" }).click();
+  await expect(page.getByRole("status")).toContainText("tersimpan");
+  expect((await readStores(page)).openings).toHaveLength(1);
+});
