@@ -13,6 +13,7 @@ import {
 import {
   createFileGoldPriceStore,
   type GoldPriceFileSystem,
+  type GoldPriceStore,
 } from "./price-store";
 import {
   createFixtureGoldPriceAdapter,
@@ -181,7 +182,7 @@ describe("daily gold price job publication", () => {
     });
     expect(initial.brands.UBS).toMatchObject({
       status: "failed",
-      reason: "Sumber terlambat",
+      reason: "Provider terlambat merespons.",
     });
     expect(initial.brands["Galeri 24"]?.status).toBe("failed");
     expect(initial.failures).toHaveLength(2);
@@ -455,7 +456,7 @@ describe("gold price job status reporting", () => {
       quota: { limit: 30, remaining: 0, used: 30 },
     });
     expect(report.failures).toEqual([
-      { brand: "UBS", reason: "Kuota habis" },
+      { brand: "UBS", reason: "Kuota provider habis atau terlampaui." },
       {
         brand: "Galeri 24",
         reason: "Sumber tidak mengembalikan data untuk merek ini.",
@@ -489,7 +490,7 @@ describe("gold price job status reporting", () => {
     expect(report.failures).toEqual(
       ["ANTAM", "UBS", "Galeri 24"].map((brand) => ({
         brand,
-        reason: "Provider tidak dapat dihubungi",
+        reason: "Provider tidak dapat dihubungi.",
       })),
     );
     await expect(
@@ -530,6 +531,168 @@ describe("gold price job status reporting", () => {
       expect(
         await baselineStore.read(nextDay.toISOString().slice(0, 10), nextDay),
       ).toEqual(baseline);
+    },
+  );
+});
+
+describe("gold price job report sanitization", () => {
+  const secret = "sk_live_SYNTHETIC_SECRET_123";
+  const sensitiveTokens = [
+    secret,
+    "Authorization",
+    "Bearer",
+    "X-API-Key",
+    "api_key",
+    "https://api.example.test",
+    "stack trace",
+    "atur Rahasia",
+  ];
+  function expectSafe(serialized: string) {
+    for (const token of sensitiveTokens) {
+      expect(serialized).not.toContain(token);
+    }
+  }
+
+  it("sanitizes per-brand failures, quota extras, and onReport output", async () => {
+    const directory = await temporaryDirectory();
+    const store = createFileGoldPriceStore({ directory });
+    const reports: unknown[] = [];
+    const job = createGoldPriceJob({
+      adapter: createFixtureGoldPriceAdapter(() => ({
+        points: [point("ANTAM", "2026-12-18", 2_500_000, 2_200_000)],
+        failures: [
+          {
+            brand: "UBS",
+            reason: `Authorization: Bearer ${secret} timeout`,
+          },
+          {
+            brand: "Galeri 24",
+            reason: `X-API-Key: ${secret} stack trace at adapter.js`,
+          },
+        ],
+        quota: {
+          limit: 30,
+          remaining: 1,
+          used: 2,
+          apiKey: secret,
+          authorization: `Bearer ${secret}`,
+        } as unknown as { limit: number; remaining: number; used: number },
+      })),
+      store,
+      onReport: (report) => {
+        reports.push(JSON.parse(JSON.stringify(report)));
+      },
+    });
+
+    const report = await job.run(at10);
+
+    expect(report).toMatchObject({
+      status: "partial",
+      failureKind: "provider",
+      published: true,
+      quota: { limit: 30, remaining: 1, used: 2 },
+    });
+    expect(report.failures).toEqual([
+      { brand: "UBS", reason: "Provider terlambat merespons." },
+      { brand: "Galeri 24", reason: "Provider melaporkan kegagalan." },
+    ]);
+    expect(reports).toHaveLength(1);
+    expectSafe(JSON.stringify({ report, reports }));
+  });
+
+  it("sanitizes exceptions thrown by the adapter", async () => {
+    const directory = await temporaryDirectory();
+    const store = createFileGoldPriceStore({ directory });
+    const reports: unknown[] = [];
+    const job = createGoldPriceJob({
+      adapter: createFixtureGoldPriceAdapter(() => {
+        throw new Error(
+          `Authorization: Bearer ${secret} https://api.example.test/prices?api_key=${secret}\n stack trace at adapter.js`,
+        );
+      }),
+      store,
+      onReport: (report) => {
+        reports.push(JSON.parse(JSON.stringify(report)));
+      },
+    });
+
+    const report = await job.run(at10);
+
+    expect(report).toMatchObject({
+      status: "failed",
+      failureKind: "provider",
+      published: false,
+    });
+    expect(report.failures).toHaveLength(3);
+    for (const failure of report.failures) {
+      expect(failure.reason).toBe("Provider gagal mengambil harga.");
+    }
+    expectSafe(JSON.stringify({ report, reports }));
+  });
+
+  it.each([
+    [
+      "read",
+      {
+        withLock: async (work: () => Promise<unknown>) => ({
+          acquired: true as const,
+          value: await work(),
+        }),
+        read: async (): Promise<never> => {
+          throw new Error(`Authorization: Bearer ${secret} storage`);
+        },
+        publish: async () => {},
+      },
+      "Gagal membaca berkas harga tersimpan.",
+    ],
+    [
+      "lock",
+      {
+        withLock: async () => {
+          throw new Error(`X-API-Key: ${secret} lock`);
+        },
+        read: async (): Promise<null> => null,
+        publish: async (): Promise<void> => {},
+      },
+      "Gagal mengunci publikasi harga.",
+    ],
+    [
+      "publish",
+      {
+        withLock: async (work: () => Promise<unknown>) => ({
+          acquired: true as const,
+          value: await work(),
+        }),
+        read: async (): Promise<null> => null,
+        publish: async (): Promise<void> => {
+          throw new Error(`https://api.example.test?api_key=${secret}`);
+        },
+      },
+      "Gagal menerbitkan berkas harga.",
+    ],
+  ] as const)(
+    "sanitizes %s storage errors",
+    async (_, store, expectedReason) => {
+      const reports: unknown[] = [];
+      const job = createGoldPriceJob({
+        adapter: createFixtureGoldPriceAdapter(() => ({
+          points: completePoints("2026-12-18"),
+        })),
+        store: store as unknown as GoldPriceStore,
+        onReport: (report) => {
+          reports.push(JSON.parse(JSON.stringify(report)));
+        },
+      });
+
+      const report = await job.run(at10);
+
+      expect(report).toMatchObject({
+        status: "failed",
+        failureKind: "storage",
+        reason: expectedReason,
+        published: false,
+      });
+      expectSafe(JSON.stringify({ report, reports }));
     },
   );
 });

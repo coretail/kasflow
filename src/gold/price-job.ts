@@ -70,10 +70,59 @@ export function goldPriceSlotFor(now: Date): GoldPriceJobSlot | null {
   return "16:00";
 }
 
-function errorMessage(error: unknown): string {
-  return error instanceof Error
-    ? error.message
-    : "Kesalahan sumber tidak diketahui.";
+const SAFE_PROVIDER_REASONS = new Set([
+  "Kuota provider habis atau terlampaui.",
+  "Provider terlambat merespons.",
+  "Provider tidak dapat dihubungi.",
+  "Respons provider tidak valid.",
+  "Provider gagal mengambil harga.",
+  "Provider melaporkan kegagalan.",
+  "Data sumber tidak valid.",
+]);
+
+function providerFailureReason(cause: unknown, fallback: string): string {
+  const text =
+    typeof cause === "string"
+      ? cause
+      : cause instanceof Error
+        ? cause.message
+        : "";
+  if (SAFE_PROVIDER_REASONS.has(text)) return text;
+  const normalized = text.toLowerCase();
+  if (/kuota|quota|rate.?limit|\b429\b/.test(normalized)) {
+    return "Kuota provider habis atau terlampaui.";
+  }
+  if (/terlambat|timeout|timed out|\b408\b|\b504\b/.test(normalized)) {
+    return "Provider terlambat merespons.";
+  }
+  if (
+    /jaringan|network|fetch|hubungi|koneksi|connect|offline|econn|enotfound|etimedout/.test(
+      normalized,
+    )
+  ) {
+    return "Provider tidak dapat dihubungi.";
+  }
+  if (
+    /rusak|invalid|tidak valid|json|format|parse|\b400\b|\b404\b/.test(
+      normalized,
+    )
+  ) {
+    return "Respons provider tidak valid.";
+  }
+  return fallback;
+}
+
+function sanitizeQuota(value: unknown): GoldPriceQuota | null {
+  if (typeof value !== "object" || value === null) return null;
+  const source = value as Record<string, unknown>;
+  const sanitized: GoldPriceQuota = {};
+  for (const field of ["limit", "remaining", "used"] as const) {
+    const raw = source[field];
+    if (typeof raw === "number" && Number.isFinite(raw) && raw >= 0) {
+      sanitized[field] = raw;
+    }
+  }
+  return sanitized;
 }
 
 export function createGoldPriceJob({
@@ -112,16 +161,16 @@ export function createGoldPriceJob({
       }
       const mode: GoldPriceJobMode = slot === "10:00" ? "initial" : "retry";
 
-      const locked = await store.withLock(
-        async (): Promise<GoldPriceJobReport> => {
+      const locked = await store
+        .withLock(async (): Promise<GoldPriceJobReport> => {
           let existing;
           try {
             existing = await store.read(today, now);
-          } catch (error) {
+          } catch {
             return emit({
               status: "failed",
               failureKind: "storage",
-              reason: `Gagal membaca berkas harga tersimpan: ${errorMessage(error)}`,
+              reason: "Gagal membaca berkas harga tersimpan.",
               slot,
               mode,
               today,
@@ -185,11 +234,14 @@ export function createGoldPriceJob({
             sourceFailures = Array.isArray(result.failures)
               ? result.failures
               : [];
-            quota = result.quota ?? null;
+            quota = sanitizeQuota(result.quota);
           } catch (error) {
             sourceFailures = requestedBrands.map((brand) => ({
               brand,
-              reason: errorMessage(error),
+              reason: providerFailureReason(
+                error,
+                "Provider gagal mengambil harga.",
+              ),
             }));
           }
 
@@ -204,11 +256,11 @@ export function createGoldPriceJob({
               generatedAt: startedAt,
               fetchedAt: startedAt,
             });
-          } catch (error) {
+          } catch {
             return emit({
               status: "failed",
               failureKind: "storage",
-              reason: `Gagal menggabungkan harga: ${errorMessage(error)}`,
+              reason: "Gagal menggabungkan harga.",
               slot,
               mode,
               today,
@@ -225,7 +277,13 @@ export function createGoldPriceJob({
           const sourceFailureByBrand = new Map<GoldPriceBrand, string>();
           for (const failure of sourceFailures) {
             if (failure && failure.brand) {
-              sourceFailureByBrand.set(failure.brand, failure.reason);
+              sourceFailureByBrand.set(
+                failure.brand,
+                providerFailureReason(
+                  failure.reason,
+                  "Provider melaporkan kegagalan.",
+                ),
+              );
             }
           }
 
@@ -255,7 +313,10 @@ export function createGoldPriceJob({
               brands[brand] = {
                 status: "failed",
                 publishedDate: latest,
-                reason: outcome.reason,
+                reason: providerFailureReason(
+                  outcome.reason,
+                  "Data sumber tidak valid.",
+                ),
               };
             } else {
               brands[brand] = {
@@ -301,10 +362,10 @@ export function createGoldPriceJob({
                   ? "completed"
                   : "partial";
               failureKind = failureKindOfBrands;
-            } catch (error) {
+            } catch {
               status = "failed";
               failureKind = "storage";
-              reason = `Gagal menerbitkan berkas harga: ${errorMessage(error)}`;
+              reason = "Gagal menerbitkan berkas harga.";
             }
           }
 
@@ -323,9 +384,26 @@ export function createGoldPriceJob({
             quota,
             published,
           });
-        },
-      );
+        })
+        .catch(() => null);
 
+      if (locked === null) {
+        return emit({
+          status: "failed",
+          failureKind: "storage",
+          reason: "Gagal mengunci publikasi harga.",
+          slot,
+          mode,
+          today,
+          startedAt,
+          finishedAt: nowFinished(),
+          requestedBrands: [],
+          brands: {},
+          failures: [],
+          quota: null,
+          published: false,
+        });
+      }
       if (!locked.acquired) {
         return emit({
           status: "skipped",
