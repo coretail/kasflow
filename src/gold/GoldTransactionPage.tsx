@@ -869,6 +869,7 @@ export function GoldTransactionEditPage({
 export default function GoldTransactionPage() {
   const { state } = useProfile();
   const [search] = useSearchParams();
+  const location = useLocation();
   const kind = search.get("aksi") === "jual" ? "gold_sell" : "gold_buy";
   return (
     <>
@@ -885,7 +886,11 @@ export default function GoldTransactionPage() {
           </Link>
         </section>
       ) : (
-        <GoldTransactionForm profile={state.profile} kind={kind} />
+        <GoldTransactionForm
+          key={`${kind}:${location.key}`}
+          profile={state.profile}
+          kind={kind}
+        />
       )}
     </>
   );

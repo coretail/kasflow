@@ -330,4 +330,73 @@ test("captures review-fix evidence screenshots", async ({ browser }) => {
     });
     await context.close();
   }
+
+  {
+    const { context, page } = await openPage(browser, {
+      width: 1440,
+      height: 900,
+    });
+    await setup(page);
+    await createOpening(page, "ANTAM", "1");
+    await page.getByRole("link", { name: "Beli emas", exact: true }).click();
+    await page.getByRole("link", { name: "Jual emas", exact: true }).click();
+    const form = page.getByRole("region", { name: "Form transaksi emas" });
+    await expect(form.getByLabel("Aksi", { exact: true })).toHaveValue(
+      "gold_sell",
+    );
+    await form.getByLabel("Berat (gram)").fill("0,25");
+    await form.getByLabel("Harga saat transaksi (Rp/gram)").fill("2000000");
+    await expect(
+      form.getByRole("region", { name: "Pratinjau transaksi emas" }),
+    ).toContainText("Total kredit Rp500.000");
+    await page.screenshot({
+      path: `${screenshotDir}/desktop-buy-to-sell-form.png`,
+    });
+    await context.close();
+  }
+
+  {
+    const { context, page } = await openPage(browser, {
+      width: 1440,
+      height: 900,
+    });
+    await setup(page);
+    await createOpening(page, "ANTAM", "1");
+    await page.getByRole("link", { name: "Jual emas", exact: true }).click();
+    await page.getByRole("link", { name: "Beli emas", exact: true }).click();
+    const form = page.getByRole("region", { name: "Form transaksi emas" });
+    await expect(form.getByLabel("Aksi", { exact: true })).toHaveValue(
+      "gold_buy",
+    );
+    await form.getByLabel("Berat (gram)").fill("0,25");
+    await form.getByLabel("Harga saat transaksi (Rp/gram)").fill("2000000");
+    await expect(
+      form.getByRole("region", { name: "Pratinjau transaksi emas" }),
+    ).toContainText("Total debit Rp500.000");
+    await page.screenshot({
+      path: `${screenshotDir}/desktop-sell-to-buy-form.png`,
+    });
+    await context.close();
+  }
+
+  {
+    const { context, page } = await openPage(browser, {
+      width: 1440,
+      height: 900,
+    });
+    await setup(page);
+    await createOpening(page, "ANTAM", "1");
+    await page.getByRole("link", { name: "Beli emas", exact: true }).click();
+    const form = page.getByRole("region", { name: "Form transaksi emas" });
+    await form.getByLabel("Berat (gram)").fill("0,4");
+    await form.getByLabel("Harga saat transaksi (Rp/gram)").fill("2000000");
+    await page.getByRole("link", { name: "Jual emas", exact: true }).click();
+    await expect(
+      page.getByRole("dialog", { name: "Buang perubahan?" }),
+    ).toBeVisible();
+    await page.screenshot({
+      path: `${screenshotDir}/desktop-action-switch-discard-dialog.png`,
+    });
+    await context.close();
+  }
 });
