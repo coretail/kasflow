@@ -1061,3 +1061,194 @@ describe("gold price publication lock recovery", () => {
     expect(second).toEqual({ acquired: true, value: "second" });
   });
 });
+
+describe("gold price store execution isolation and cleanup", () => {
+  function newPriceFile(generatedAt: string, sellPerGram: number) {
+    const file = structuredClone(completeGoldPrices);
+    file.generatedAt = generatedAt;
+    for (const price of file.prices) {
+      price.fetchedAt = generatedAt;
+    }
+    file.prices[0]!.sellPerGram = sellPerGram;
+    return file;
+  }
+
+  it("keeps lock ownership immutable for overlapping runs on the same store instance", async () => {
+    const directory = await temporaryDirectory();
+    const state = { now: new Date("2026-12-18T03:00:00.000Z") };
+    const store = createFileGoldPriceStore({
+      directory,
+      clock: () => state.now,
+      lockLeaseMs: 1_000,
+    });
+    let markFirstAdapter: () => void = () => {};
+    const firstAdapterStarted = new Promise<void>((resolve) => {
+      markFirstAdapter = resolve;
+    });
+    let releaseFirstAdapter: () => void = () => {};
+    const firstAdapterGate = new Promise<void>((resolve) => {
+      releaseFirstAdapter = resolve;
+    });
+    let calls = 0;
+    const job = createGoldPriceJob({
+      adapter: createFixtureGoldPriceAdapter(async () => {
+        calls++;
+        if (calls === 1) {
+          markFirstAdapter();
+          await firstAdapterGate;
+        }
+        return { points: completePoints("2026-12-18") };
+      }),
+      store,
+      clock: () => state.now,
+    });
+
+    const firstRun = job.run(at10);
+    await firstAdapterStarted;
+    state.now = new Date("2026-12-18T03:00:05.000Z");
+
+    const newFile = newPriceFile("2026-12-18T03:00:05.000Z", 2_600_000);
+    let markSecondPublished: () => void = () => {};
+    const secondPublished = new Promise<void>((resolve) => {
+      markSecondPublished = resolve;
+    });
+    let releaseSecond: () => void = () => {};
+    const secondGate = new Promise<void>((resolve) => {
+      releaseSecond = resolve;
+    });
+    const secondRun = store.withLock(async () => {
+      await store.publish(newFile, {
+        today: "2026-12-18",
+        now: state.now,
+      });
+      markSecondPublished();
+      await secondGate;
+      return "second";
+    });
+    await secondPublished;
+
+    releaseFirstAdapter();
+    const firstReport = await firstRun;
+    expect(firstReport).toMatchObject({
+      status: "failed",
+      failureKind: "storage",
+      published: false,
+      reason: "Gagal menerbitkan berkas harga.",
+    });
+    const primaryPath = join(directory, "gold-prices.json");
+    const backupPath = join(directory, "gold-prices.json.last-valid");
+    expect(JSON.parse(await nodeFs.readFile(primaryPath, "utf8"))).toEqual(
+      newFile,
+    );
+    expect(JSON.parse(await nodeFs.readFile(backupPath, "utf8"))).toEqual(
+      newFile,
+    );
+    expect(
+      JSON.parse(await nodeFs.readFile(primaryPath, "utf8")).prices[0]
+        .sellPerGram,
+    ).toBe(2_600_000);
+
+    releaseSecond();
+    await expect(secondRun).resolves.toEqual({
+      acquired: true,
+      value: "second",
+    });
+  });
+
+  it("makes read outside a lock side-effect free when falling back to backup", async () => {
+    const directory = await temporaryDirectory();
+    const primaryPath = join(directory, "gold-prices.json");
+    const backupPath = join(directory, "gold-prices.json.last-valid");
+    await nodeFs.writeFile(primaryPath, "bukan json", "utf8");
+    await nodeFs.writeFile(
+      backupPath,
+      JSON.stringify(completeGoldPrices),
+      "utf8",
+    );
+    const store = createFileGoldPriceStore({
+      directory,
+      clock: () => new Date("2026-12-18T03:05:00.000Z"),
+    });
+
+    const fallback = await store.read("2026-12-18");
+
+    expect(fallback).toEqual(completeGoldPrices);
+    expect(await nodeFs.readFile(primaryPath, "utf8")).toBe("bukan json");
+  });
+
+  it("fences backup restoration inside a lock from a newer publication", async () => {
+    const directory = await temporaryDirectory();
+    const primaryPath = join(directory, "gold-prices.json");
+    const backupPath = join(directory, "gold-prices.json.last-valid");
+    await nodeFs.writeFile(primaryPath, "bukan json", "utf8");
+    await nodeFs.writeFile(
+      backupPath,
+      JSON.stringify(completeGoldPrices),
+      "utf8",
+    );
+    const state = { now: new Date("2026-12-18T03:00:00.000Z") };
+    let markRenameStarted: () => void = () => {};
+    const renameStarted = new Promise<void>((resolve) => {
+      markRenameStarted = resolve;
+    });
+    let releaseRename: () => void = () => {};
+    const renameGate = new Promise<void>((resolve) => {
+      releaseRename = resolve;
+    });
+    let paused = false;
+    const oldFs: GoldPriceFileSystem = {
+      mkdir: nodeFs.mkdir,
+      readFile: nodeFs.readFile,
+      readdir: nodeFs.readdir,
+      writeFile: nodeFs.writeFile,
+      unlink: nodeFs.unlink,
+      open: nodeFs.open,
+      stat: nodeFs.stat,
+      rename: async (from, to) => {
+        if (!paused && String(to) === primaryPath) {
+          paused = true;
+          markRenameStarted();
+          await renameGate;
+        }
+        return nodeFs.rename(from, to);
+      },
+    };
+    const oldStore = createFileGoldPriceStore({
+      directory,
+      fs: oldFs,
+      clock: () => state.now,
+      lockLeaseMs: 1_000,
+    });
+    const newStore = createFileGoldPriceStore({
+      directory,
+      clock: () => state.now,
+      lockLeaseMs: 1_000,
+    });
+    const oldRead = oldStore
+      .withLock(() => oldStore.read("2026-12-18", state.now))
+      .catch((error: unknown) => error);
+    await renameStarted;
+
+    state.now = new Date("2026-12-18T03:00:05.000Z");
+    const newFile = newPriceFile("2026-12-18T03:00:05.000Z", 2_600_000);
+    await expect(
+      newStore.withLock(async () => {
+        await newStore.publish(newFile, {
+          today: "2026-12-18",
+          now: state.now,
+        });
+        return "new";
+      }),
+    ).resolves.toEqual({ acquired: true, value: "new" });
+
+    releaseRename();
+    const oldResult = await oldRead;
+    expect(oldResult).toMatchObject({ acquired: true });
+    expect(JSON.parse(await nodeFs.readFile(primaryPath, "utf8"))).toEqual(
+      newFile,
+    );
+    expect(JSON.parse(await nodeFs.readFile(backupPath, "utf8"))).toEqual(
+      newFile,
+    );
+  });
+});

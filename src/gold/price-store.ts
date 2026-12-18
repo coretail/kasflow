@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import * as nodeFs from "node:fs/promises";
 import { join } from "node:path";
@@ -118,7 +119,7 @@ export function createFileGoldPriceStore({
   const legacyLockPath = join(directory, `${fileName}.lock`);
   const legacyRecoveryPath = `${legacyLockPath}.recover`;
   const generationPrefix = `${fileName}.lock.gen.`;
-  let activeLock: ActiveLock | null = null;
+  const lockContext = new AsyncLocalStorage<ActiveLock>();
 
   type ReadState =
     | { status: "valid"; file: GoldPricesFile; raw: string }
@@ -348,11 +349,7 @@ export function createFileGoldPriceStore({
     }
   }
 
-  async function assertLockOwned() {
-    if (!activeLock) {
-      throw new Error("Publikasi memerlukan lock aktif.");
-    }
-    const own = activeLock;
+  async function assertLockOwned(own: ActiveLock) {
     const locks = await listGenerationLocks();
     const highest = locks[0];
     if (
@@ -382,14 +379,19 @@ export function createFileGoldPriceStore({
       const acquired = await tryAcquireLock(owner, now);
       if (!acquired) return { acquired: false };
       const lock: ActiveLock = { ...acquired, owner };
-      activeLock = lock;
-      try {
-        const value = await work();
-        return { acquired: true, value };
-      } finally {
-        activeLock = null;
-        await releaseLock(lock);
-      }
+      return lockContext.run(lock, async () => {
+        try {
+          const value = await work();
+          return { acquired: true as const, value };
+        } finally {
+          try {
+            await releaseLock(lock);
+          } catch {
+            // Cleanup failure must not change the actual publication result;
+            // the lease lets the next run recover the tombstone.
+          }
+        }
+      });
     },
 
     async read(today, now) {
@@ -397,10 +399,15 @@ export function createFileGoldPriceStore({
       if (primary.status === "valid") return primary.file;
       const backup = await readPath(backupPath, today, now);
       if (backup.status === "valid") {
-        try {
-          await writeRawAtomically(primaryPath, backup.raw, activeLock?.owner);
-        } catch {
-          // Keep serving the valid backup when restoration cannot be written.
+        const lock = lockContext.getStore();
+        if (lock) {
+          try {
+            await assertLockOwned(lock);
+            await writeRawAtomically(primaryPath, backup.raw, lock.owner);
+            await assertLockOwned(lock);
+          } catch {
+            // Keep serving the valid backup without overwriting a newer file.
+          }
         }
         return backup.file;
       }
@@ -415,11 +422,12 @@ export function createFileGoldPriceStore({
     async publish(file, { today, now }) {
       const validated = parseGoldPrices(file, { today, now });
       const content = serialize(validated);
-      if (!activeLock) {
+      const lock = lockContext.getStore();
+      if (!lock) {
         throw new Error("Publikasi memerlukan lock aktif.");
       }
-      const owner = activeLock.owner;
-      await assertLockOwned();
+      const owner = lock.owner;
+      await assertLockOwned(lock);
       await fs.mkdir(directory, { recursive: true });
 
       const { primaryTemp, backupTemp } = tempPaths(owner);
@@ -438,7 +446,7 @@ export function createFileGoldPriceStore({
         });
         backupPending = true;
 
-        await assertLockOwned();
+        await assertLockOwned(lock);
         await fs.rename(primaryTemp, primaryPath);
         primaryPending = false;
 
@@ -448,7 +456,7 @@ export function createFileGoldPriceStore({
         } catch {
           await cleanupTemp(fs, backupTemp);
           backupPending = false;
-          await assertLockOwned();
+          await assertLockOwned(lock);
           // The primary publication is already committed; keep the previous
           // valid backup rather than reporting a false failure.
         }
