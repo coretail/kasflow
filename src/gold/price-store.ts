@@ -271,6 +271,25 @@ export function createFileGoldPriceStore({
     }
   }
 
+  async function removeLegacyPath(path: string): Promise<void> {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        await fs.unlink(path);
+        return;
+      } catch (error) {
+        const code = errorCode(error);
+        if (code === "ENOENT") return;
+        if (
+          (code === "EPERM" || code === "EACCES") &&
+          (await readFileIfExists(path)) === null
+        ) {
+          return;
+        }
+        if (attempt === 2) throw error;
+      }
+    }
+  }
+
   async function recoverLegacyLocks(now: Date): Promise<boolean> {
     for (const path of [legacyLockPath, legacyRecoveryPath]) {
       const raw = await readFileIfExists(path);
@@ -278,11 +297,7 @@ export function createFileGoldPriceStore({
       if (!(await lockIsStale(raw, path, now))) return false;
       const metadata = parseLockMetadata(raw);
       if (metadata) await removeOwnerTempFiles(metadata.owner);
-      try {
-        await fs.unlink(path);
-      } catch (error) {
-        if (errorCode(error) !== "ENOENT") throw error;
-      }
+      await removeLegacyPath(path);
     }
     return true;
   }
