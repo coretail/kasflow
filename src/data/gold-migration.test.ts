@@ -6,7 +6,13 @@ import { expect, it, vi } from "vitest";
 import { readProfile } from "../accounts/accounts";
 import { historyEntries } from "../history/history";
 import { actualBalances, periodCashFlow } from "../domain/cash-flow";
-import { createDatabase, schemaV1, schemaV2 } from "./database";
+import {
+  createDatabase,
+  schemaV1,
+  schemaV2,
+  schemaV3,
+  schemaV4,
+} from "./database";
 import fixture from "./fixtures/backup-v1.json";
 import { createLocalRepository } from "./repository";
 
@@ -67,7 +73,7 @@ it("upgrades real v1 data, preserves identities and balances, and reopens", asyn
   expect(profile.settings?.schemaVersion).toBe(1);
   expect(profile.balances.total).toBe(account.openingBalance + 5000);
   expect(profile.goldOpenings).toEqual([]);
-  expect(db.backendDB().version).toBe(20);
+  expect(db.backendDB().version).toBe(40);
   expect(db.table("transactions").schema.idxByName["gold.brand"]).toBeDefined();
   db.close();
   const reopened = createDatabase("migration", options);
@@ -199,4 +205,196 @@ it("observes unique gold openings across connections and records correct cash si
     db.close();
     other.close();
   }
+});
+
+it("upgrades v2 private data to v3 with an empty public price cache and reopens", async () => {
+  const indexedDB = new IDBFactory();
+  const options = { indexedDB, IDBKeyRange };
+  const opening = {
+    ...meta,
+    id: id(9),
+    brand: "ANTAM",
+    weightUnits: 10_000,
+    openingCost: null,
+  };
+  const old = new Dexie("migration-v2-v3", options);
+  old.version(1).stores(schemaV1);
+  old.version(2).stores(schemaV2);
+  await old.open();
+  await old.table("accounts").add(account);
+  await old.table("settings").add(fixture.data.settings[0]);
+  await old.table("transactions").add(transaction);
+  await old.table("liabilities").add(liability);
+  await old.table("goldOpenings").add(opening);
+  old.close();
+
+  const db = createDatabase("migration-v2-v3", options);
+  const repo = createLocalRepository(db);
+  await repo.open();
+  const profile = await readProfile(repo, "2026-12-16");
+  expect(profile.accounts).toEqual([account]);
+  expect(profile.transactions).toEqual([transaction]);
+  expect(profile.liabilities).toEqual([liability]);
+  expect(profile.goldOpenings).toEqual([opening]);
+  expect(profile.settings?.schemaVersion).toBe(1);
+  expect(profile.balances.total).toBe(account.openingBalance + 5000);
+  expect(profile).not.toHaveProperty("goldPriceCache");
+  expect(db.backendDB().version).toBe(40);
+  expect(db.backendDB().objectStoreNames.contains("goldPriceCache")).toBe(true);
+  expect(await db.table("goldPriceCache").count()).toBe(0);
+  db.close();
+
+  const reopened = createDatabase("migration-v2-v3", options);
+  expect(
+    await readProfile(createLocalRepository(reopened), "2026-12-16"),
+  ).toEqual(profile);
+  reopened.close();
+});
+
+it("rolls back a failed v2 to v3 upgrade and permits recovery without reset", async () => {
+  const indexedDB = new IDBFactory();
+  const options = { indexedDB, IDBKeyRange };
+  const old = new Dexie("failed-v2-v3", options);
+  old.version(1).stores(schemaV1);
+  old.version(2).stores(schemaV2);
+  await old.open();
+  await old.table("accounts").add(account);
+  old.close();
+
+  const failed = new Dexie("failed-v2-v3", options);
+  failed.version(1).stores(schemaV1);
+  failed.version(2).stores(schemaV2);
+  failed
+    .version(3)
+    .stores(schemaV3)
+    .upgrade(async (tx) => {
+      await tx.table("accounts").update(account.id, { openingBalance: 0 });
+      throw new DOMException("Migrasi v3 sintetis gagal", "UpgradeError");
+    });
+  await expect(createLocalRepository(failed).open()).rejects.toMatchObject({
+    code: "upgrade",
+  });
+
+  const inspect = new Dexie("failed-v2-v3", options);
+  inspect.version(1).stores(schemaV1);
+  inspect.version(2).stores(schemaV2);
+  await inspect.open();
+  expect(inspect.backendDB().version).toBe(20);
+  expect(inspect.backendDB().objectStoreNames.contains("goldPriceCache")).toBe(
+    false,
+  );
+  expect(await inspect.table("accounts").toArray()).toEqual([account]);
+  inspect.close();
+
+  const recovered = createDatabase("failed-v2-v3", options);
+  await recovered.open();
+  expect(await recovered.table("accounts").toArray()).toEqual([account]);
+  expect(
+    recovered.backendDB().objectStoreNames.contains("goldPriceCache"),
+  ).toBe(true);
+  recovered.close();
+});
+
+it("upgrades v3 private data and public cache to v4 with an empty manual price store", async () => {
+  const indexedDB = new IDBFactory();
+  const options = { indexedDB, IDBKeyRange };
+  const cached = {
+    brand: "ANTAM",
+    source: "fixture",
+    publishedDate: "2026-12-16",
+    sellPerGram: 2_500_000,
+    buybackPerGram: 2_200_000,
+    fetchedAt: "2026-12-16T03:00:00.000Z",
+    generatedAt: "2026-12-16T03:00:00.000Z",
+  };
+  const old = new Dexie("migration-v3-v4", options);
+  old.version(1).stores(schemaV1);
+  old.version(2).stores(schemaV2);
+  old.version(3).stores(schemaV3);
+  await old.open();
+  await old.table("accounts").add(account);
+  await old.table("settings").add(fixture.data.settings[0]);
+  await old.table("goldPriceCache").add(cached);
+  old.close();
+
+  const db = createDatabase("migration-v3-v4", options);
+  const repo = createLocalRepository(db);
+  await repo.open();
+  const profile = await readProfile(repo, "2026-12-16");
+  expect(profile.accounts).toEqual([account]);
+  expect(profile.goldOpenings).toEqual([]);
+  expect(profile.goldManualPrices).toEqual([]);
+  expect(profile).not.toHaveProperty("goldPriceCache");
+  expect(db.backendDB().version).toBe(40);
+  expect(db.backendDB().objectStoreNames.contains("goldManualPrices")).toBe(
+    true,
+  );
+  expect(await db.table("goldManualPrices").count()).toBe(0);
+  expect(await db.table("goldPriceCache").toArray()).toEqual([cached]);
+  db.close();
+
+  const reopened = createDatabase("migration-v3-v4", options);
+  expect(
+    await readProfile(createLocalRepository(reopened), "2026-12-16"),
+  ).toEqual(profile);
+  reopened.close();
+});
+
+it("rolls back a failed v3 to v4 upgrade and permits recovery without reset", async () => {
+  const indexedDB = new IDBFactory();
+  const options = { indexedDB, IDBKeyRange };
+  const cached = {
+    brand: "ANTAM",
+    source: "fixture",
+    publishedDate: "2026-12-16",
+    sellPerGram: 2_500_000,
+    buybackPerGram: 2_200_000,
+    fetchedAt: "2026-12-16T03:00:00.000Z",
+    generatedAt: "2026-12-16T03:00:00.000Z",
+  };
+  const old = new Dexie("failed-v3-v4", options);
+  old.version(1).stores(schemaV1);
+  old.version(2).stores(schemaV2);
+  old.version(3).stores(schemaV3);
+  await old.open();
+  await old.table("accounts").add(account);
+  await old.table("goldPriceCache").add(cached);
+  old.close();
+
+  const failed = new Dexie("failed-v3-v4", options);
+  failed.version(1).stores(schemaV1);
+  failed.version(2).stores(schemaV2);
+  failed.version(3).stores(schemaV3);
+  failed
+    .version(4)
+    .stores(schemaV4)
+    .upgrade(async (tx) => {
+      await tx.table("accounts").update(account.id, { openingBalance: 0 });
+      throw new DOMException("Migrasi v4 sintetis gagal", "UpgradeError");
+    });
+  await expect(createLocalRepository(failed).open()).rejects.toMatchObject({
+    code: "upgrade",
+  });
+
+  const inspect = new Dexie("failed-v3-v4", options);
+  inspect.version(1).stores(schemaV1);
+  inspect.version(2).stores(schemaV2);
+  inspect.version(3).stores(schemaV3);
+  await inspect.open();
+  expect(inspect.backendDB().version).toBe(30);
+  expect(
+    inspect.backendDB().objectStoreNames.contains("goldManualPrices"),
+  ).toBe(false);
+  expect(await inspect.table("accounts").toArray()).toEqual([account]);
+  expect(await inspect.table("goldPriceCache").toArray()).toEqual([cached]);
+  inspect.close();
+
+  const recovered = createDatabase("failed-v3-v4", options);
+  await recovered.open();
+  expect(await recovered.table("accounts").toArray()).toEqual([account]);
+  expect(await recovered.table("goldPriceCache").toArray()).toEqual([cached]);
+  expect(
+    recovered.backendDB().objectStoreNames.contains("goldManualPrices"),
+  ).toBe(true);
+  recovered.close();
 });
