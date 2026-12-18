@@ -16,7 +16,7 @@ import {
 } from "./price-refresh";
 
 const today = "2026-12-18";
-const clock = () => new Date("2026-12-18T03:00:00.000Z");
+const clock = () => new Date("2026-12-18T06:00:00.000Z");
 const databases: ReturnType<typeof createDatabase>[] = [];
 
 afterEach(() => {
@@ -30,7 +30,9 @@ function setup(): GoldPriceCacheRepository {
     IDBKeyRange,
   });
   databases.push(db);
-  return createGoldPriceCacheRepository(db);
+  return createGoldPriceCacheRepository(db, {
+    clock: () => new Date("2026-12-18T12:00:00.000Z"),
+  });
 }
 
 function jsonResponse(body: string, status = 200): Response {
@@ -138,6 +140,24 @@ describe("public gold price refresh", () => {
       status: "failed",
       kind: "network",
     });
+    expect(await cache.read()).toEqual(before);
+  });
+
+  it("keeps valid cache when a response has future timestamp metadata", async () => {
+    const cache = setup();
+    await cache.write(completeGoldPrices, { today });
+    const before = await cache.read();
+    const future = structuredClone(completeGoldPrices);
+    future.generatedAt = "2099-01-01T00:00:00.000Z";
+    future.prices[0]!.fetchedAt = "2098-12-31T00:00:00.000Z";
+    const result = await refreshGoldPrices({
+      repository: cache,
+      fetcher: (async () =>
+        jsonResponse(JSON.stringify(future))) as unknown as typeof fetch,
+      clock,
+      online: true,
+    });
+    expect(result).toMatchObject({ status: "failed", kind: "invalid" });
     expect(await cache.read()).toEqual(before);
   });
 

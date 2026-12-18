@@ -13,6 +13,7 @@ import {
 
 const today = "2026-12-18";
 const generatedAt = "2026-12-18T03:00:00.000Z";
+const now = new Date("2026-12-18T03:05:00.000Z");
 const fetchedAt = "2026-12-18T03:00:00.000Z";
 
 function point(
@@ -20,7 +21,7 @@ function point(
   publishedDate: string,
   sellPerGram: number,
   buybackPerGram: number,
-  pointFetchedAt = "2026-12-17T03:00:00.000Z",
+  pointFetchedAt = "2026-12-18T02:55:00.000Z",
 ): GoldPricePoint {
   return {
     brand,
@@ -34,7 +35,7 @@ function point(
 
 function file(
   prices: GoldPricePoint[],
-  fileGeneratedAt = "2026-12-17T03:00:00.000Z",
+  fileGeneratedAt = "2026-12-18T03:00:00.000Z",
 ): GoldPricesFile {
   return { schemaVersion: 1, generatedAt: fileGeneratedAt, prices };
 }
@@ -47,6 +48,7 @@ function merge(
     observations: [],
     requestedBrands: ["ANTAM", "UBS", "Galeri 24"],
     today,
+    now,
     generatedAt,
     fetchedAt,
     ...changes,

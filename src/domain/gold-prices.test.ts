@@ -7,7 +7,10 @@ import {
   type GoldPricesFile,
 } from "./gold-prices";
 
-const today = { today: "2026-12-18" };
+const today = {
+  today: "2026-12-18",
+  now: new Date("2026-12-18T03:05:00.000Z"),
+};
 
 function cloneComplete(): GoldPricesFile {
   return structuredClone(completeGoldPrices);
@@ -75,7 +78,7 @@ describe("public gold price contract", () => {
     file.prices[0]!.publishedDate = "2026-12-19";
     expect(() => parseGoldPrices(file, today)).toThrow(RangeError);
     expect(() =>
-      parseGoldPrices(cloneComplete(), { today: "2026-12-17" }),
+      parseGoldPrices(cloneComplete(), { today: "2026-12-17", now: today.now }),
     ).toThrow(RangeError);
   });
 
@@ -120,5 +123,93 @@ describe("public gold price contract", () => {
 
   it("reports malformed JSON as a contract error", () => {
     expect(() => parseGoldPricesJson("not json", today)).toThrow(RangeError);
+  });
+
+  it.each([
+    ["generatedAt 2099", { generatedAt: "2099-01-01T00:00:00.000Z" }],
+    ["fetchedAt 2099", { fetchedAt: "2099-01-01T00:00:00.000Z" }],
+    [
+      "fetchedAt after generatedAt",
+      {
+        generatedAt: "2026-12-18T03:00:00.000Z",
+        fetchedAt: "2026-12-18T04:00:00.000Z",
+      },
+    ],
+  ])("rejects unreasonable timestamp metadata: %s", (_, changes) => {
+    const file = cloneComplete();
+    if ("generatedAt" in changes) file.generatedAt = changes.generatedAt!;
+    if ("fetchedAt" in changes) {
+      for (const price of file.prices) price.fetchedAt = changes.fetchedAt!;
+    }
+    expect(() =>
+      parseGoldPrices(file, {
+        today: "2026-12-18",
+        now: new Date("2026-12-18T05:00:00.000Z"),
+      }),
+    ).toThrow(RangeError);
+  });
+
+  it("validates valid timestamps around Jakarta midnight using UTC metadata", () => {
+    const beforeMidnight = new Date("2026-12-18T16:59:59.000Z");
+    const beforeFile = cloneComplete();
+    beforeFile.generatedAt = "2026-12-18T16:59:59.000Z";
+    for (const price of beforeFile.prices) {
+      price.publishedDate = "2026-12-18";
+      price.fetchedAt = "2026-12-18T16:50:00.000Z";
+    }
+    expect(
+      parseGoldPrices(beforeFile, {
+        today: "2026-12-18",
+        now: beforeMidnight,
+      }),
+    ).toEqual(beforeFile);
+
+    const afterMidnight = new Date("2026-12-18T17:00:00.000Z");
+    const afterFile = cloneComplete();
+    afterFile.generatedAt = "2026-12-18T17:00:00.000Z";
+    for (const price of afterFile.prices) {
+      price.publishedDate = "2026-12-19";
+      price.fetchedAt = "2026-12-18T17:00:00.000Z";
+    }
+    expect(
+      parseGoldPrices(afterFile, {
+        today: "2026-12-19",
+        now: afterMidnight,
+      }),
+    ).toEqual(afterFile);
+
+    const futureJakartaDate = structuredClone(afterFile);
+    expect(() =>
+      parseGoldPrices(futureJakartaDate, {
+        today: "2026-12-18",
+        now: beforeMidnight,
+      }),
+    ).toThrow(RangeError);
+  });
+
+  it("allows clock skew inside tolerance and rejects it beyond tolerance", () => {
+    const inside = cloneComplete();
+    inside.generatedAt = "2026-12-18T03:10:00.000Z";
+    for (const price of inside.prices) {
+      price.fetchedAt = "2026-12-18T03:09:00.000Z";
+    }
+    expect(
+      parseGoldPrices(inside, {
+        today: "2026-12-18",
+        now: new Date("2026-12-18T03:05:00.000Z"),
+      }),
+    ).toEqual(inside);
+
+    const outside = cloneComplete();
+    outside.generatedAt = "2026-12-18T03:10:00.001Z";
+    for (const price of outside.prices) {
+      price.fetchedAt = "2026-12-18T03:09:00.000Z";
+    }
+    expect(() =>
+      parseGoldPrices(outside, {
+        today: "2026-12-18",
+        now: new Date("2026-12-18T03:05:00.000Z"),
+      }),
+    ).toThrow(RangeError);
   });
 });

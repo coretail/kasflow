@@ -107,7 +107,7 @@ export function createGoldPriceJob({
         async (): Promise<GoldPriceJobReport> => {
           let existing;
           try {
-            existing = await store.read(today);
+            existing = await store.read(today, now);
           } catch (error) {
             return emit({
               status: "failed",
@@ -189,6 +189,7 @@ export function createGoldPriceJob({
               observations: points,
               requestedBrands,
               today,
+              now,
               generatedAt: startedAt,
               fetchedAt: startedAt,
             });
@@ -266,7 +267,7 @@ export function createGoldPriceJob({
           let status: "completed" | "failed" = "completed";
           let reason: string | null = null;
           try {
-            await store.publish(merge.file, { today });
+            await store.publish(merge.file, { today, now });
             published = true;
           } catch (error) {
             status = "failed";

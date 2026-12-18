@@ -2,12 +2,15 @@ import { liveQuery, type Dexie } from "dexie";
 import { z } from "zod";
 import {
   GOLD_PRICE_BRANDS,
+  GOLD_PRICE_SCHEMA_VERSION,
   goldPricePointSchema,
   parseGoldPrices,
   retainGoldPriceWindow,
+  type GoldPriceContext,
   type GoldPricePoint,
   type GoldPricesFile,
 } from "../domain/gold-prices";
+import { todayInJakarta } from "../domain/calendar";
 import { createDatabase } from "./database";
 import { asStorageError } from "./storage-error";
 import type { StorageError } from "./storage-error";
@@ -25,16 +28,29 @@ export interface GoldPriceCacheSnapshot {
 
 export type GoldPriceCacheWrite = "written" | "stale";
 
+export interface GoldPriceCacheReadOptions {
+  now?: Date;
+}
+
+export interface GoldPriceCacheWriteOptions {
+  today: string;
+  now?: Date;
+}
+
 export interface GoldPriceCacheRepository {
-  read(): Promise<GoldPriceCacheSnapshot>;
+  read(options?: GoldPriceCacheReadOptions): Promise<GoldPriceCacheSnapshot>;
   write(
     file: GoldPricesFile,
-    options: { today: string },
+    options: GoldPriceCacheWriteOptions,
   ): Promise<GoldPriceCacheWrite>;
   observe(
     onValue: (snapshot: GoldPriceCacheSnapshot) => void,
     onError: (error: StorageError) => void,
   ): () => void;
+}
+
+export interface GoldPriceCacheRepositoryOptions {
+  clock?: () => Date;
 }
 
 const BRAND_ORDER = new Map(
@@ -68,25 +84,45 @@ function comparePoints(a: GoldPricePoint, b: GoldPricePoint): number {
     : a.publishedDate.localeCompare(b.publishedDate);
 }
 
-function validRows(rows: readonly unknown[]): CachedGoldPriceRow[] {
-  return rows.flatMap((row) => {
-    const result = cachedGoldPriceSchema.safeParse(row);
-    return result.success ? [result.data] : [];
-  });
+function parseRows(
+  rows: readonly unknown[],
+  context: GoldPriceContext,
+): { valid: CachedGoldPriceRow[]; invalid: CachedGoldPriceRow[] } {
+  const valid: CachedGoldPriceRow[] = [];
+  const invalid: CachedGoldPriceRow[] = [];
+  for (const row of rows) {
+    const parsed = cachedGoldPriceSchema.safeParse(row);
+    if (!parsed.success) continue;
+    try {
+      parseGoldPrices(
+        {
+          schemaVersion: GOLD_PRICE_SCHEMA_VERSION,
+          generatedAt: parsed.data.generatedAt,
+          prices: [toPoint(parsed.data)],
+        },
+        context,
+      );
+      valid.push(parsed.data);
+    } catch {
+      invalid.push(parsed.data);
+    }
+  }
+  return { valid, invalid };
 }
 
-function snapshotFromRows(rows: readonly unknown[]): GoldPriceCacheSnapshot {
-  const parsed = validRows(rows);
-  if (parsed.length === 0) return { ...EMPTY_SNAPSHOT, points: [] };
-  const generatedAt = parsed.reduce(
+function snapshotFromValidRows(
+  rows: readonly CachedGoldPriceRow[],
+): GoldPriceCacheSnapshot {
+  if (rows.length === 0) return { ...EMPTY_SNAPSHOT, points: [] };
+  const generatedAt = rows.reduce(
     (latest, row) =>
       Date.parse(row.generatedAt) > Date.parse(latest)
         ? row.generatedAt
         : latest,
-    parsed[0]!.generatedAt,
+    rows[0]!.generatedAt,
   );
   return {
-    points: parsed.map(toPoint).sort(comparePoints),
+    points: rows.map(toPoint).sort(comparePoints),
     generatedAt,
   };
 }
@@ -101,24 +137,42 @@ async function cacheCall<T>(work: () => Promise<T>): Promise<T> {
 
 export function createGoldPriceCacheRepository(
   db: Dexie = createDatabase(),
+  { clock = () => new Date() }: GoldPriceCacheRepositoryOptions = {},
 ): GoldPriceCacheRepository {
   const table = db.table("goldPriceCache");
 
+  async function removeInvalid(rows: readonly CachedGoldPriceRow[]) {
+    for (const row of rows) {
+      await table.delete([row.brand, row.publishedDate]);
+    }
+  }
+
   return {
-    read: () =>
+    read: (options) =>
       cacheCall(async () => {
+        const now = options?.now ?? clock();
+        const today = todayInJakarta(now);
         await db.open();
-        const rows: unknown[] = await table.toArray();
-        return snapshotFromRows(rows);
+        return db.transaction("rw", table, async () => {
+          const rows: unknown[] = await table.toArray();
+          const { valid, invalid } = parseRows(rows, { today, now });
+          if (invalid.length > 0) await removeInvalid(invalid);
+          return snapshotFromValidRows(valid);
+        });
       }),
 
-    write: async (file, { today }) => {
-      const validated = parseGoldPrices(file, { today });
+    write: async (file, { today, now: optionNow }) => {
+      const now = optionNow ?? clock();
+      const validated = parseGoldPrices(file, { today, now });
       return cacheCall(async () => {
         await db.open();
         return db.transaction("rw", table, async () => {
           const rows: unknown[] = await table.toArray();
-          const existingRows = validRows(rows);
+          const { valid: existingRows, invalid } = parseRows(rows, {
+            today,
+            now,
+          });
+          if (invalid.length > 0) await removeInvalid(invalid);
           const existingGeneratedAt =
             existingRows.length > 0
               ? existingRows.reduce(
@@ -183,7 +237,11 @@ export function createGoldPriceCacheRepository(
           if (!active) return;
           subscription = liveQuery(() => table.toArray()).subscribe({
             next: (rows: unknown[]) => {
-              if (active) onValue(snapshotFromRows(rows));
+              if (!active) return;
+              const now = clock();
+              const today = todayInJakarta(now);
+              const { valid } = parseRows(rows, { today, now });
+              onValue(snapshotFromValidRows(valid));
             },
             error: (error) => {
               if (active) onError(asStorageError(error));

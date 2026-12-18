@@ -1,8 +1,14 @@
 import { z } from "zod";
-import { addCalendarDays, assertCalendarDate } from "./calendar";
+import {
+  addCalendarDays,
+  assertCalendarDate,
+  todayInJakarta,
+} from "./calendar";
 
 export const GOLD_PRICE_SCHEMA_VERSION = 1 as const;
 export const GOLD_PRICE_RETENTION_DAYS = 30;
+/** Accommodates minor device/server clock drift without accepting future poisoning. */
+export const GOLD_PRICE_MAX_CLOCK_SKEW_MS = 5 * 60 * 1000;
 
 export const GOLD_PRICE_BRANDS = ["ANTAM", "UBS", "Galeri 24"] as const;
 
@@ -11,6 +17,8 @@ export type GoldPriceBrand = (typeof GOLD_PRICE_BRANDS)[number];
 export interface GoldPriceContext {
   /** Business date in Asia/Jakarta (YYYY-MM-DD) used to reject future dates. */
   today: string;
+  /** Injectable validation clock; defaults to the current date and time. */
+  now?: Date;
 }
 
 const calendarDate = z.iso.date().refine((date) => date >= "0001-01-01", {
@@ -53,26 +61,70 @@ export const goldPricesFileSchema = z
 export type GoldPricePoint = z.infer<typeof goldPricePointSchema>;
 export type GoldPricesFile = z.infer<typeof goldPricesFileSchema>;
 
-export function parseGoldPricePoint(
-  input: unknown,
+function contextNow({ now = new Date() }: GoldPriceContext): Date {
+  if (Number.isNaN(now.getTime())) {
+    throw new RangeError("Waktu validasi harga tidak valid.");
+  }
+  return now;
+}
+
+function assertNotFutureTimestamp(
+  timestamp: string,
+  now: Date,
+  label: string,
+): void {
+  if (Date.parse(timestamp) > now.getTime() + GOLD_PRICE_MAX_CLOCK_SKEW_MS) {
+    throw new RangeError(`${label} tidak boleh di masa depan.`);
+  }
+}
+
+function validatePointTiming(
+  point: GoldPricePoint,
   { today }: GoldPriceContext,
-): GoldPricePoint {
-  const point = goldPricePointSchema.parse(input);
+  now: Date,
+  generatedAt?: string,
+): void {
   const currentDate = calendarDate.parse(today);
+  assertNotFutureTimestamp(point.fetchedAt, now, "Waktu pengambilan harga");
+  if (generatedAt !== undefined) {
+    if (Date.parse(point.fetchedAt) > Date.parse(generatedAt)) {
+      throw new RangeError(
+        "Waktu pengambilan tidak boleh setelah waktu pembuatan berkas.",
+      );
+    }
+  }
   if (point.publishedDate > currentDate) {
     throw new RangeError("Tanggal publikasi tidak boleh di masa depan.");
   }
+  if (point.publishedDate > todayInJakarta(now)) {
+    throw new RangeError("Tanggal publikasi tidak boleh di masa depan.");
+  }
+  if (point.publishedDate > todayInJakarta(new Date(point.fetchedAt))) {
+    throw new RangeError(
+      "Tanggal publikasi tidak boleh setelah tanggal pengambilan.",
+    );
+  }
+}
+
+export function parseGoldPricePoint(
+  input: unknown,
+  context: GoldPriceContext,
+): GoldPricePoint {
+  const point = goldPricePointSchema.parse(input);
+  const now = contextNow(context);
+  validatePointTiming(point, context, now);
   return point;
 }
 
 export function parseGoldPrices(
   input: unknown,
-  { today }: GoldPriceContext,
+  context: GoldPriceContext,
 ): GoldPricesFile {
   const file = goldPricesFileSchema.parse(input);
-  const currentDate = calendarDate.parse(today);
-  if (file.prices.some((price) => price.publishedDate > currentDate)) {
-    throw new RangeError("Tanggal publikasi tidak boleh di masa depan.");
+  const now = contextNow(context);
+  assertNotFutureTimestamp(file.generatedAt, now, "Waktu pembuatan berkas");
+  for (const point of file.prices) {
+    validatePointTiming(point, context, now, file.generatedAt);
   }
   return file;
 }

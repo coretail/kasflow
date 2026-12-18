@@ -332,7 +332,12 @@ describe("daily gold price job publication", () => {
     const failed = await failingJob.run(nextDay);
     expect(failed).toMatchObject({ status: "failed", published: false });
     expect(failed.reason).toContain("Gagal menerbitkan");
-    expect(await baselineStore.read("2026-12-19")).toEqual(baseline);
+    expect(
+      await baselineStore.read(
+        "2026-12-19",
+        new Date("2026-12-19T05:00:00.000Z"),
+      ),
+    ).toEqual(baseline);
     expect(
       (await nodeFs.readdir(directory)).filter(
         (name) => name.endsWith(".tmp") || name.endsWith(".lock"),
@@ -345,7 +350,10 @@ describe("daily gold price job publication", () => {
     });
     const retried = await retryJob.run(nextDay);
     expect(retried).toMatchObject({ status: "completed", published: true });
-    const afterRetry = await baselineStore.read("2026-12-19");
+    const afterRetry = await baselineStore.read(
+      "2026-12-19",
+      new Date("2026-12-19T05:00:00.000Z"),
+    );
     expect(afterRetry?.prices).toHaveLength(6);
 
     await nodeFs.writeFile(primaryPath, "bukan json", "utf8");

@@ -96,10 +96,11 @@ export async function refreshGoldPrices({
     };
   }
 
-  const today = todayInJakarta(clock());
+  const now = clock();
+  const today = todayInJakarta(now);
   let file: GoldPricesFile;
   try {
-    file = parseGoldPricesJson(text, { today });
+    file = parseGoldPricesJson(text, { today, now });
   } catch (error) {
     return {
       status: "failed",
@@ -109,7 +110,7 @@ export async function refreshGoldPrices({
   }
 
   try {
-    const written = await repository.write(file, { today });
+    const written = await repository.write(file, { today, now });
     return written === "stale"
       ? { status: "stale", file }
       : { status: "updated", file };

@@ -15,6 +15,7 @@ export interface MergeGoldPricesInput {
   observations: readonly unknown[];
   requestedBrands: readonly GoldPriceBrand[];
   today: string;
+  now: Date;
   generatedAt: string;
   fetchedAt: string;
 }
@@ -86,6 +87,7 @@ export function mergeGoldPriceObservations({
   observations,
   requestedBrands,
   today,
+  now,
   generatedAt,
   fetchedAt,
 }: MergeGoldPricesInput): MergeGoldPricesResult {
@@ -107,6 +109,7 @@ export function mergeGoldPriceObservations({
     try {
       point = parseGoldPricePoint(isRecord(raw) ? { ...raw, fetchedAt } : raw, {
         today,
+        now,
       });
     } catch (error) {
       const reason = describeInvalid(error);
@@ -188,7 +191,7 @@ export function mergeGoldPriceObservations({
       generatedAt,
       prices: kept,
     },
-    { today },
+    { today, now },
   );
 
   return { file, outcomes, rejected };

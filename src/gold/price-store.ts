@@ -16,8 +16,11 @@ export interface GoldPriceStore {
   withLock<T>(
     work: () => Promise<T>,
   ): Promise<{ acquired: true; value: T } | { acquired: false }>;
-  read(today: string): Promise<GoldPricesFile | null>;
-  publish(file: GoldPricesFile, options: { today: string }): Promise<void>;
+  read(today: string, now?: Date): Promise<GoldPricesFile | null>;
+  publish(
+    file: GoldPricesFile,
+    options: { today: string; now?: Date },
+  ): Promise<void>;
 }
 
 export interface FileGoldPriceStoreOptions {
@@ -74,7 +77,11 @@ export function createFileGoldPriceStore({
     }
   }
 
-  async function readPath(path: string, today: string): Promise<ReadState> {
+  async function readPath(
+    path: string,
+    today: string,
+    now?: Date,
+  ): Promise<ReadState> {
     let raw: string;
     try {
       raw = await fs.readFile(path, "utf8");
@@ -85,7 +92,7 @@ export function createFileGoldPriceStore({
     try {
       return {
         status: "valid",
-        file: parseGoldPricesJson(raw, { today }),
+        file: parseGoldPricesJson(raw, { today, now }),
         raw,
       };
     } catch (error) {
@@ -119,10 +126,10 @@ export function createFileGoldPriceStore({
       }
     },
 
-    async read(today) {
-      const primary = await readPath(primaryPath, today);
+    async read(today, now) {
+      const primary = await readPath(primaryPath, today, now);
       if (primary.status === "valid") return primary.file;
-      const backup = await readPath(backupPath, today);
+      const backup = await readPath(backupPath, today, now);
       if (backup.status === "valid") {
         try {
           await writeRawAtomically(primaryPath, backup.raw);
@@ -139,8 +146,8 @@ export function createFileGoldPriceStore({
       return null;
     },
 
-    async publish(file, { today }) {
-      const validated = parseGoldPrices(file, { today });
+    async publish(file, { today, now }) {
+      const validated = parseGoldPrices(file, { today, now });
       const content = serialize(validated);
       await fs.mkdir(directory, { recursive: true });
 

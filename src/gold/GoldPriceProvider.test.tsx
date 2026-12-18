@@ -41,8 +41,8 @@ function memoryRepository(
   const listeners = new Set<(value: GoldPriceCacheSnapshot) => void>();
   return {
     read: async () => structuredClone(snapshot),
-    write: async (file, { today }) => {
-      const validated = parseGoldPrices(file, { today });
+    write: async (file, { today, now }) => {
+      const validated = parseGoldPrices(file, { today, now });
       if (
         snapshot.generatedAt !== null &&
         Date.parse(validated.generatedAt) < Date.parse(snapshot.generatedAt)
@@ -251,7 +251,14 @@ describe("gold price cache provider", () => {
     const addWindow = vi.spyOn(window, "addEventListener");
     const removeWindow = vi.spyOn(window, "removeEventListener");
     const repository = memoryRepository();
-    const fetcher = vi.fn(async () => jsonResponse(completeGoldPrices));
+    const older = structuredClone(completeGoldPrices);
+    older.generatedAt = "2026-12-17T03:00:00.000Z";
+    older.prices = older.prices.map((price) => ({
+      ...price,
+      publishedDate: "2026-12-17",
+      fetchedAt: "2026-12-17T02:55:00.000Z",
+    }));
+    const fetcher = vi.fn(async () => jsonResponse(older));
     vi.stubGlobal("fetch", fetcher);
 
     const { result, unmount } = renderPrices(repository);
