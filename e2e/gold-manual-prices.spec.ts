@@ -88,7 +88,7 @@ test("fills, edits, masks, persists, and deletes a custom-brand manual price off
     .selectOption("Logam Nusantara");
   await editor.getByLabel("Buyback (Rp/gram)").fill("2150000");
   await expect(editor.getByLabel("Buyback (Rp/gram)")).toHaveValue("2.150.000");
-  await expect(editor.getByLabel("Tanggal berlaku")).toHaveValue("2026-12-16");
+  await expect(editor.getByLabel("Tanggal acuan")).toHaveValue("2026-12-16");
   await editor.getByRole("button", { name: "Simpan harga manual" }).click();
   await expect(manualPanel(page).getByRole("status")).toContainText(
     "Harga manual tersimpan.",
@@ -99,7 +99,7 @@ test("fills, edits, masks, persists, and deletes a custom-brand manual price off
   await expect(row).toContainText("Manual");
   await expect(row).toContainText("Sumber Manual");
   await expect(row).toContainText("16 Desember 2026");
-  await expect(row).toContainText("Acuan dipakai: Manual");
+  await expect(row).toContainText("Acuan aktif: Manual");
   await expect(row).toContainText("Rp2.150.000");
 
   await page.getByRole("button", { name: "Sembunyikan nominal" }).click();
@@ -114,7 +114,7 @@ test("fills, edits, masks, persists, and deletes a custom-brand manual price off
     .click();
   const edit = manualEditor(page, "Ubah harga manual Logam Nusantara");
   await edit.getByLabel("Buyback (Rp/gram)").fill("2200000");
-  await edit.getByLabel("Tanggal berlaku").fill("2026-12-15");
+  await edit.getByLabel("Tanggal acuan").fill("2026-12-15");
   await edit.getByRole("button", { name: "Simpan perubahan harga" }).click();
   await expect(manualPanel(page).getByRole("status")).toContainText(
     "Harga manual tersimpan.",

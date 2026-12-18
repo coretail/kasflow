@@ -35,6 +35,14 @@ import {
 
 const builtins = ["ANTAM", "UBS", "Galeri 24"];
 const integerFormat = new Intl.NumberFormat("id-ID");
+const priorityText = {
+  "automatic-only":
+    "Harga otomatis tersedia; belum ada harga manual tersimpan.",
+  "manual-only": "Harga otomatis belum tersedia; acuan memakai harga manual.",
+  "automatic-same-date": "Harga otomatis menang pada tanggal yang sama.",
+  "automatic-newer": "Harga otomatis lebih baru dari harga manual tersimpan.",
+  "manual-newer": "Harga manual lebih baru dari harga otomatis.",
+} as const;
 
 type Editor =
   | { kind: "add"; initialBrand?: string }
@@ -226,7 +234,7 @@ function ManualPriceEditor({
               )}
             </div>
             <div className="account-field">
-              <label htmlFor={`${id}-date`}>Tanggal berlaku</label>
+              <label htmlFor={`${id}-date`}>Tanggal acuan</label>
               <input
                 id={`${id}-date`}
                 name="publishedDate"
@@ -247,9 +255,7 @@ function ManualPriceEditor({
             </div>
             <div className="account-field">
               <label htmlFor={`${id}-buyback`}>Buyback (Rp/gram)</label>
-              <small>
-                Berlaku sampai tanggal yang dipilih, maksimal hari ini.
-              </small>
+              <small>Tanggal publikasi acuan manual, maksimal hari ini.</small>
               <input
                 id={`${id}-buyback`}
                 name="buybackPerGram"
@@ -473,15 +479,42 @@ export default function GoldManualPrices({
       )}
       {brands.map((brand) => {
         const manual = manualByBrand.get(brand);
-        const automatic = latestAutomatic.get(brand);
         const reference = references.get(brand);
         return (
           <div key={brand} className="account-preview">
             <h3>Harga {brand}</h3>
+            {reference ? (
+              <>
+                <p>
+                  <strong>
+                    Acuan aktif:{" "}
+                    {reference.kind === "automatic" ? "Otomatis" : "Manual"}
+                  </strong>
+                </p>
+                <p>
+                  Buyback acuan <Nominal value={reference.buybackPerGram} />{" "}
+                  /gram
+                </p>
+                <p>
+                  Sumber {reference.source} ·{" "}
+                  <time dateTime={reference.publishedDate}>
+                    {historyDate(reference.publishedDate)}
+                  </time>
+                </p>
+                <p>{priorityText[reference.reason]}</p>
+                {reference.kind === "automatic" &&
+                  reference.publishedDate !== today &&
+                  !manual && (
+                    <p>Harga terakhir; harga hari ini belum tersedia.</p>
+                  )}
+              </>
+            ) : (
+              <p>Belum ada harga.</p>
+            )}
             {manual && (
               <>
                 <p>
-                  <strong>Manual</strong> · Buyback{" "}
+                  <strong>Manual</strong> · Harga tersimpan{" "}
                   <Nominal value={manual.buybackPerGram} /> /gram
                 </p>
                 <p>
@@ -490,18 +523,6 @@ export default function GoldManualPrices({
                     {historyDate(manual.publishedDate)}
                   </time>
                 </p>
-                {reference && (
-                  <p>
-                    Acuan dipakai:{" "}
-                    {reference.kind === "automatic"
-                      ? `Otomatis (${reference.source}, ${historyDate(reference.publishedDate)})`
-                      : "Manual"}
-                    .{" "}
-                    {reference.kind === "automatic"
-                      ? "Harga otomatis pada tanggal sama atau lebih baru diutamakan."
-                      : "Harga manual lebih baru dari harga otomatis."}
-                  </p>
-                )}
                 {!hideAmounts && (
                   <div className="account-actions">
                     <button
@@ -539,24 +560,6 @@ export default function GoldManualPrices({
                 )}
               </>
             )}
-            {!manual && automatic && (
-              <>
-                <p>
-                  <strong>Otomatis</strong> · Buyback{" "}
-                  <Nominal value={automatic.buybackPerGram} /> /gram
-                </p>
-                <p>
-                  Sumber {automatic.source} ·{" "}
-                  <time dateTime={automatic.publishedDate}>
-                    {historyDate(automatic.publishedDate)}
-                  </time>
-                </p>
-                {automatic.publishedDate !== today && (
-                  <p>Harga terakhir; harga hari ini belum tersedia.</p>
-                )}
-              </>
-            )}
-            {!manual && !automatic && <p>Belum ada harga.</p>}
           </div>
         );
       })}

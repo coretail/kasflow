@@ -266,14 +266,21 @@ describe("gold price references", () => {
       [antam, ubsYesterday],
       [manualUbs, manualGaleri],
     );
-    expect(manualWins.get("ANTAM")?.kind).toBe("automatic");
+    expect(manualWins.get("ANTAM")).toMatchObject({
+      kind: "automatic",
+      reason: "automatic-only",
+    });
     expect(manualWins.get("UBS")).toMatchObject({
       kind: "manual",
+      reason: "manual-newer",
       buybackPerGram: 2_180_000,
       publishedDate: "2026-12-18",
       source: "Manual",
     });
-    expect(manualWins.get("Galeri 24")?.kind).toBe("manual");
+    expect(manualWins.get("Galeri 24")).toMatchObject({
+      kind: "manual",
+      reason: "manual-only",
+    });
 
     const automaticToday = point("UBS", "2026-12-18", 2_460_000, 2_160_000);
     const automaticWins = resolveGoldPriceReferences(
@@ -282,10 +289,21 @@ describe("gold price references", () => {
     );
     expect(automaticWins.get("UBS")).toMatchObject({
       kind: "automatic",
+      reason: "automatic-same-date",
       buybackPerGram: 2_160_000,
       source: "fixture",
     });
     expect(automaticWins.get("UBS")?.manual).toEqual(manualUbs);
+
+    const automaticNewer = resolveGoldPriceReferences(
+      [antam, automaticToday],
+      [manual("UBS", "2026-12-17", 2_180_000)],
+    );
+    expect(automaticNewer.get("UBS")).toMatchObject({
+      kind: "automatic",
+      reason: "automatic-newer",
+      buybackPerGram: 2_160_000,
+    });
   });
 
   it("keeps manual references out of provider chart history", () => {

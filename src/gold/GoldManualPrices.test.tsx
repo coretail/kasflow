@@ -273,8 +273,14 @@ it("fills, masks, edits, and deletes a custom-brand manual price", async () => {
     ),
   );
   expect(screen.getByText("Manual")).toBeInTheDocument();
-  expect(screen.getByText(/Sumber Manual/)).toBeInTheDocument();
-  expect(screen.getByText(/Acuan dipakai: Manual/)).toBeInTheDocument();
+  expect(screen.getAllByText(/Sumber Manual/).length).toBeGreaterThan(0);
+  expect(screen.getByText(/Acuan aktif: Manual/)).toBeInTheDocument();
+  expect(
+    screen.getByText(
+      /Harga otomatis belum tersedia; acuan memakai harga manual/,
+    ),
+  ).toBeInTheDocument();
+  expect(document.body).not.toHaveTextContent("lebih baru dari harga otomatis");
   expect(screen.getAllByText("Rp2.150.000").length).toBeGreaterThan(0);
 
   fireEvent.click(screen.getByRole("button", { name: "Alihkan privasi" }));
@@ -290,14 +296,14 @@ it("fills, masks, edits, and deletes a custom-brand manual price", async () => {
   fireEvent.change(screen.getByLabelText("Buyback (Rp/gram)"), {
     target: { value: "2200000" },
   });
-  fireEvent.change(screen.getByLabelText("Tanggal berlaku"), {
+  fireEvent.change(screen.getByLabelText("Tanggal acuan"), {
     target: { value: "2026-12-17" },
   });
   fireEvent.click(
     screen.getByRole("button", { name: "Simpan perubahan harga" }),
   );
   await waitFor(() =>
-    expect(screen.getByText("17 Desember 2026")).toBeInTheDocument(),
+    expect(screen.getAllByText("17 Desember 2026").length).toBeGreaterThan(0),
   );
   expect(screen.getAllByText("Rp2.200.000").length).toBeGreaterThan(0);
   const [stored] = await repo.list("goldManualPrices");
@@ -335,9 +341,12 @@ it("shows automatic priority on the same date and preserves draft on a stale edi
   await waitFor(() =>
     expect(screen.getByText(/Sumber Manual/)).toBeInTheDocument(),
   );
-  expect(screen.getByText(/Acuan dipakai: Otomatis/)).toHaveTextContent(
-    "Harga otomatis pada tanggal sama atau lebih baru diutamakan.",
-  );
+  expect(screen.getByText(/Acuan aktif: Otomatis/)).toBeInTheDocument();
+  expect(
+    screen.getByText("Harga otomatis menang pada tanggal yang sama."),
+  ).toBeInTheDocument();
+  expect(screen.getAllByText("Rp2.200.000").length).toBeGreaterThan(0);
+  expect(screen.getAllByText("Rp2.150.000").length).toBeGreaterThan(0);
 
   const [created] = await repo.list("goldManualPrices");
   const secondDb = createDatabase("manual-price-ui-test", {
@@ -587,6 +596,112 @@ it("keeps drafts across profile updates, automatic price changes, privacy and th
       .filter((row: { brand: string }) => row.brand === "Logam Nusantara")
       .count(),
   ).toBe(1);
+});
+
+it("shows automatic-only and missing-price states without manual actions", async () => {
+  await setup({ points: autoPoints });
+  expect(screen.getByText("Acuan aktif: Otomatis")).toBeInTheDocument();
+  expect(screen.getByText(/Sumber fixture/)).toBeInTheDocument();
+  expect(
+    screen.getByText(
+      "Harga otomatis tersedia; belum ada harga manual tersimpan.",
+    ),
+  ).toBeInTheDocument();
+  expect(screen.getByText("Belum ada harga.")).toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: /Ubah harga manual/ }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: /Hapus harga manual/ }),
+  ).not.toBeInTheDocument();
+});
+
+it("shows automatic newer than a stored manual and masks both nominals in privacy mode", async () => {
+  await setup({
+    points: autoPoints,
+    manuals: [
+      {
+        brand: "ANTAM",
+        publishedDate: "2026-12-17",
+        buybackPerGram: "2.150.000",
+      },
+    ],
+  });
+  expect(screen.getByText("Acuan aktif: Otomatis")).toBeInTheDocument();
+  expect(
+    screen.getByText("Harga otomatis lebih baru dari harga manual tersimpan."),
+  ).toBeInTheDocument();
+  expect(screen.getAllByText("Rp2.200.000").length).toBeGreaterThan(0);
+  expect(screen.getAllByText("Rp2.150.000").length).toBeGreaterThan(0);
+  expect(
+    screen.getByRole("button", { name: /Ubah harga manual ANTAM/ }),
+  ).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: "Alihkan privasi" }));
+  expect(document.body).not.toHaveTextContent("2.200.000");
+  expect(document.body).not.toHaveTextContent("2.150.000");
+  expect(screen.getAllByText("Nominal disembunyikan").length).toBeGreaterThan(
+    0,
+  );
+  expect(
+    screen.queryByRole("button", { name: /Ubah harga manual/ }),
+  ).not.toBeInTheDocument();
+});
+
+it("switches a stored manual reference to arriving automatic on the same date", async () => {
+  await setup({
+    points: [],
+    updatedPoints: [
+      ...autoPoints,
+      {
+        brand: "UBS",
+        source: "fixture",
+        publishedDate: today,
+        sellPerGram: 2_460_000,
+        buybackPerGram: 2_200_000,
+        fetchedAt: "2026-12-18T03:05:00.000Z",
+      },
+    ],
+    manuals: [
+      {
+        brand: "UBS",
+        publishedDate: today,
+        buybackPerGram: "2.150.000",
+      },
+    ],
+  });
+  const manualRow = screen
+    .getByRole("heading", { name: "Harga UBS" })
+    .closest(".account-preview") as HTMLElement;
+  expect(
+    within(manualRow).getByText("Acuan aktif: Manual"),
+  ).toBeInTheDocument();
+  expect(
+    within(manualRow).getByText(
+      "Harga otomatis belum tersedia; acuan memakai harga manual.",
+    ),
+  ).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("button", { name: "Ganti harga otomatis" }));
+  await waitFor(() =>
+    expect(
+      within(manualRow).getByText("Acuan aktif: Otomatis"),
+    ).toBeInTheDocument(),
+  );
+  expect(
+    within(manualRow).getByText(
+      "Harga otomatis menang pada tanggal yang sama.",
+    ),
+  ).toBeInTheDocument();
+  expect(within(manualRow).getAllByText("Rp2.200.000").length).toBeGreaterThan(
+    0,
+  );
+  expect(within(manualRow).getAllByText("Rp2.150.000").length).toBeGreaterThan(
+    0,
+  );
+  expect(
+    within(manualRow).getByRole("button", { name: /Ubah harga manual UBS/ }),
+  ).toBeInTheDocument();
 });
 
 it("blocks navigation while saving and completes without discard dialog", async () => {

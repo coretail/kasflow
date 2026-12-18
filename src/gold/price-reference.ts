@@ -3,9 +3,17 @@ import type { GoldPricePoint } from "../domain/gold-prices";
 
 export type ManualGoldPrice = Entity<"goldManualPrices">;
 
+export type GoldPriceReferenceReason =
+  | "automatic-only"
+  | "manual-only"
+  | "automatic-same-date"
+  | "automatic-newer"
+  | "manual-newer";
+
 export interface GoldPriceReference {
   brand: string;
   kind: "automatic" | "manual";
+  reason: GoldPriceReferenceReason;
   buybackPerGram: number;
   sellPerGram: number | null;
   source: string;
@@ -57,6 +65,11 @@ export function resolveGoldPriceReferences(
       references.set(brand, {
         brand,
         kind: "automatic",
+        reason: !manual
+          ? "automatic-only"
+          : automatic.publishedDate === manual.publishedDate
+            ? "automatic-same-date"
+            : "automatic-newer",
         buybackPerGram: automatic.buybackPerGram,
         sellPerGram: automatic.sellPerGram,
         source: automatic.source,
@@ -68,6 +81,7 @@ export function resolveGoldPriceReferences(
       references.set(brand, {
         brand,
         kind: "manual",
+        reason: automatic ? "manual-newer" : "manual-only",
         buybackPerGram: manual.buybackPerGram,
         sellPerGram: null,
         source: "Manual",
