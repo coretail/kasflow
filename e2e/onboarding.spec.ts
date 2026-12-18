@@ -85,6 +85,19 @@ test("onboards once and keeps added, corrected and archived accounts after reloa
   ).toHaveCount(0);
 });
 
+test("restores focus to an empty account name after commit", async ({
+  page,
+}) => {
+  await startFirstAccount(page);
+  await page.getByRole("link", { name: "Pengaturan" }).click();
+  await page.getByRole("button", { name: "Tambah rekening" }).click();
+  const name = page.getByLabel("Nama rekening");
+  await name.fill("");
+  await page.getByRole("button", { name: "Simpan rekening" }).click();
+  await expect(page.getByRole("alert")).toContainText("Isi nama rekening.");
+  await expect(name).toBeFocused();
+});
+
 test("refuses to archive after a second tab adds a posting", async ({
   page,
   context,

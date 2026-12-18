@@ -455,6 +455,12 @@ button.control {
   font-weight: 700;
 }
 
+.cash-row .gold-history-value .nominal {
+  display: inline;
+  text-align: inherit;
+  font-weight: inherit;
+}
+
 .cash-row .cash-row-fee {
   text-align: right;
   margin-top: 2px;
@@ -565,6 +571,24 @@ button.control {
   display: grid;
   gap: 8px;
   margin-block: 12px;
+}
+
+.cash-impacts + .gold-warning,
+.gold-warning + .gold-warning {
+  margin-top: 8px;
+}
+
+.gold-warning {
+  border: 1px solid var(--border);
+  border-left-width: 4px;
+  border-radius: 8px;
+  padding: 10px 12px;
+  background: var(--canvas);
+  overflow-wrap: anywhere;
+}
+
+.gold-warning strong {
+  display: block;
 }
 
 .cash-impacts > div {

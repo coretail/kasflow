@@ -15,12 +15,15 @@ import {
 import { summarizeNextBill, urgencyLabels } from "./liabilities/due-dates";
 import { historyDate } from "./history/history";
 import { CashRows } from "./transactions/TransactionPages";
+import { getGoldHoldings } from "./gold/getGoldHoldings";
+import { GoldWeight } from "./gold/holdings";
 
 export function HomePage() {
   const { state } = useProfile();
   const { hideAmounts } = usePreferences();
   const today = useJakartaToday();
   const profile = state.status === "ready" ? state.profile : undefined;
+  const gold = profile?.settings ? getGoldHoldings(profile) : undefined;
   const balance = profile?.settings ? profile.balances.total : null;
   let obligations: number | null = null;
   if (profile?.settings) {
@@ -154,7 +157,17 @@ export function HomePage() {
           <h2 id="emas-title">
             <Coins size={20} aria-hidden="true" /> Tabungan emas
           </h2>
-          <p>Belum ada catatan emas.</p>
+          {state.status === "loading" ? (
+            <p>Memuat emas…</p>
+          ) : state.status === "error" || gold === null ? (
+            <p>Saldo emas belum dapat ditampilkan.</p>
+          ) : gold ? (
+            <p>
+              Total berat <GoldWeight units={gold.total} />
+            </p>
+          ) : (
+            <p>Mulai mencatat untuk melihat emas.</p>
+          )}
           <Link className="text-link" to="/emas">
             Lihat emas <ArrowRight size={16} aria-hidden="true" />
           </Link>

@@ -60,6 +60,13 @@ export function previewGoldCorrection(
       : undefined;
   const old = change.target === "opening" ? oldOpening : oldTransaction;
   if (!old || old.revision !== change.revision) throw new StorageError("stale");
+  if (oldTransaction) {
+    const oldAccount = accounts.find(
+      (row) => row.id === oldTransaction.accountId,
+    );
+    if (!oldAccount || oldAccount.archivedAt !== null)
+      throw new StorageError("account-archived");
+  }
 
   let newOpening: Opening | undefined;
   let newTransaction: GoldTransaction | undefined;

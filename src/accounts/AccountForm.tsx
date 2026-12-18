@@ -3,6 +3,7 @@ import { asStorageError } from "../data/storage-error";
 import { formatRupiahInput, parseRupiah } from "../domain/money";
 import { useBeforeInputSelection } from "../useBeforeInputSelection";
 import { useCaretRestore } from "../useCaretRestore";
+import { useCommitFocus } from "../useCommitFocus";
 import Nominal from "../Nominal";
 import { usePreferences } from "../preferences/preferences";
 import { AccountInputError, type AccountDraft } from "./accounts";
@@ -65,9 +66,9 @@ export default function AccountForm({
   const { attachForm, consumeSelectionBefore } =
     useBeforeInputSelection(formRef);
   const scheduleCaretRestore = useCaretRestore(formRef, draft);
+  const requestFocus = useCommitFocus();
 
   function change(field: keyof AccountDraft, value: string) {
-    currentOperation.current = null;
     setDraft({ ...draft, [field]: value });
     setConfirmed(undefined);
     setError(undefined);
@@ -77,10 +78,12 @@ export default function AccountForm({
     event.preventDefault();
     if (saving.current || hideAmounts) return;
     setError(undefined);
+    let focusConfirm = false;
+    let focusField: keyof AccountDraft | undefined;
     try {
       if (preview && !confirmed) {
         setConfirmed(preview(draft));
-        requestAnimationFrame(() => confirmRef.current?.focus());
+        focusConfirm = true;
         return;
       }
       currentOperation.current ??= crypto.randomUUID();
@@ -92,16 +95,18 @@ export default function AccountForm({
       setConfirmed(undefined);
       if (failure instanceof AccountInputError) {
         setError({ message: failure.message, field: failure.field });
-        requestAnimationFrame(() => {
-          const input = formRef.current?.elements.namedItem(failure.field);
-          if (input instanceof HTMLElement) input.focus();
-        });
+        focusField = failure.field;
       } else {
         setError({ message: asStorageError(failure).message });
       }
     } finally {
       saving.current = false;
       setPending(false);
+      if (focusConfirm) {
+        requestFocus({ kind: "element", element: confirmRef });
+      } else if (focusField) {
+        requestFocus({ kind: "field", form: formRef, name: focusField });
+      }
     }
   }
 
@@ -111,6 +116,7 @@ export default function AccountForm({
       name: field,
       value: draft[field],
       onChange: (event: React.ChangeEvent<HTMLInputElement>) => {
+        currentOperation.current = null;
         if (field !== "openingBalance") {
           change(field, event.target.value);
           return;

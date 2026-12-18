@@ -13,6 +13,7 @@ import { todayInJakarta } from "../domain/calendar";
 import { addRupiah } from "../domain/money";
 import { historyEntries } from "../history/history";
 import SourceDetail from "../history/SourceDetail";
+import { safeReturnTo } from "../navigation";
 import Nominal from "../Nominal";
 import PageTitle from "../PageTitle";
 import { usePreferences } from "../preferences/preferences";
@@ -27,6 +28,9 @@ import {
 import ConfirmDialog from "./ConfirmDialog";
 import { BalanceChanges, TransactionForm } from "./TransactionForm";
 import { LiabilityForm } from "../liabilities/LiabilityForm";
+import GoldDetail from "../gold/GoldDetail";
+import { isGoldRow } from "../gold/gold-row";
+import { GoldTransactionEditPage } from "../gold/GoldTransactionPage";
 
 const displayDate = new Intl.DateTimeFormat("id-ID", {
   timeZone: "UTC",
@@ -126,6 +130,15 @@ function Editor({
   const [existing] = useState(() =>
     profile.transactions.find(({ id }) => id === transactionId),
   );
+  if (existing && isGoldRow(existing)) {
+    return (
+      <GoldTransactionEditPage
+        base="/riwayat"
+        showTitle={false}
+        initialRow={existing}
+      />
+    );
+  }
   if (transactionId && (!existing || !isEditableCash(existing))) {
     return (
       <section className="panel cash-editor">
@@ -156,15 +169,9 @@ export function CashEditorPage() {
       : searchParams.get("jenis") === "utang"
         ? "debt"
         : undefined;
-  const origin: unknown = location.state?.returnTo;
   const returnTo = id
     ? `/riwayat/${id}`
-    : typeof origin === "string" &&
-        /^\/(?:riwayat(?:\/[\w-]+)?|pengaturan|emas|tagihan(?:\/[\w-]+)?|mulai)?$/.test(
-          origin,
-        )
-      ? origin
-      : "/";
+    : safeReturnTo(location.state?.returnTo, "/");
   return (
     <>
       <PageTitle title={id ? "Ubah transaksi" : "Tambah catatan"} />
@@ -384,7 +391,14 @@ export function CashDetailPage() {
     <>
       <PageTitle title="Detail transaksi" />
       {profile &&
-        (row && isEditableCash(row) ? (
+        (row && isGoldRow(row) ? (
+          <GoldDetail
+            key={row.id}
+            profile={profile}
+            row={row}
+            base="/riwayat"
+          />
+        ) : row && isEditableCash(row) ? (
           <Detail key={row.id} row={row} profile={profile} />
         ) : source ? (
           <SourceDetail profile={profile} entry={source} entries={entries} />

@@ -188,6 +188,11 @@ test("preserves a fractional opening balance while accepting a negative one", as
   await expect(page.getByRole("alert")).toContainText("tanpa pecahan");
   await expect(amount).toHaveValue("12.50");
   await expect(amount).toBeFocused();
+  await amount.fill("12,50");
+  await page.getByRole("button", { name: "Simpan rekening" }).click();
+  await expect(page.getByRole("alert")).toContainText("tanpa pecahan");
+  await expect(amount).toHaveValue("12,50");
+  await expect(amount).toBeFocused();
   await amount.fill("-12500");
   await expect(
     page.getByText("Saldo awal negatif. Anda tetap bisa menyimpan."),
