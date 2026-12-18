@@ -180,7 +180,7 @@ export default function GoldDetail({
           <Link
             className="control"
             to={`${base}/${row.id}/ubah`}
-            state={{ returnNotice }}
+            state={{ returnNotice, fromHistory: true }}
           >
             Ubah transaksi emas
           </Link>

@@ -1,3 +1,4 @@
+import { useEffect, useRef, type MouseEvent } from "react";
 import { Link, useOutlet } from "react-router";
 import { useProfile } from "../accounts/profile-context";
 import PageTitle from "../PageTitle";
@@ -12,6 +13,40 @@ export default function GoldPage() {
   const holdings = profile?.settings ? getGoldHoldings(profile) : undefined;
   const outlet = useOutlet();
   const detailOpen = Boolean(outlet);
+  const returnPoint = useRef<{ y: number; action: "beli" | "jual" } | null>(
+    null,
+  );
+
+  useEffect(() => {
+    if (detailOpen || !returnPoint.current) return;
+    const point = returnPoint.current;
+    const frame = requestAnimationFrame(() => {
+      if (returnPoint.current !== point) return;
+      returnPoint.current = null;
+      const control = document.getElementById(
+        point.action === "beli" ? "gold-buy-link" : "gold-sell-link",
+      );
+      control?.focus({ preventScroll: true });
+      window.scrollTo(0, point.y);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [detailOpen]);
+
+  function remember(
+    event: MouseEvent<HTMLAnchorElement>,
+    action: "beli" | "jual",
+  ) {
+    if (
+      !event.metaKey &&
+      !event.ctrlKey &&
+      !event.altKey &&
+      !event.shiftKey &&
+      event.button === 0
+    ) {
+      returnPoint.current = { y: window.scrollY, action };
+    }
+  }
+
   return (
     <div className="history-layout" data-detail={detailOpen || undefined}>
       <div className="history-list-pane">
@@ -63,10 +98,22 @@ export default function GoldPage() {
                 </>
               )}
               <div className="account-actions">
-                <Link className="primary-action" to="/emas/baru?aksi=beli">
+                <Link
+                  id="gold-buy-link"
+                  className="primary-action"
+                  to="/emas/baru?aksi=beli"
+                  state={{ returnTo: "/emas", fromHistory: true }}
+                  onClick={(event) => remember(event, "beli")}
+                >
                   Beli emas
                 </Link>
-                <Link className="control" to="/emas/baru?aksi=jual">
+                <Link
+                  id="gold-sell-link"
+                  className="control"
+                  to="/emas/baru?aksi=jual"
+                  state={{ returnTo: "/emas", fromHistory: true }}
+                  onClick={(event) => remember(event, "jual")}
+                >
                   Jual emas
                 </Link>
               </div>

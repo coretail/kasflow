@@ -13,6 +13,7 @@ import { todayInJakarta } from "../domain/calendar";
 import { addRupiah } from "../domain/money";
 import { historyEntries } from "../history/history";
 import SourceDetail from "../history/SourceDetail";
+import { safeReturnTo } from "../navigation";
 import Nominal from "../Nominal";
 import PageTitle from "../PageTitle";
 import { usePreferences } from "../preferences/preferences";
@@ -168,15 +169,9 @@ export function CashEditorPage() {
       : searchParams.get("jenis") === "utang"
         ? "debt"
         : undefined;
-  const origin: unknown = location.state?.returnTo;
   const returnTo = id
     ? `/riwayat/${id}`
-    : typeof origin === "string" &&
-        /^\/(?:riwayat(?:\/[\w-]+)?|pengaturan|emas|tagihan(?:\/[\w-]+)?|mulai)?$/.test(
-          origin,
-        )
-      ? origin
-      : "/";
+    : safeReturnTo(location.state?.returnTo, "/");
   return (
     <>
       <PageTitle title={id ? "Ubah transaksi" : "Tambah catatan"} />

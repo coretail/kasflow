@@ -7,12 +7,19 @@ import {
   type ChangeEvent,
   type FormEvent,
 } from "react";
-import { Link, useBeforeUnload, useBlocker, useNavigate } from "react-router";
+import {
+  Link,
+  useBeforeUnload,
+  useBlocker,
+  useLocation,
+  useNavigate,
+} from "react-router";
 import type { Profile } from "../accounts/accounts";
 import { useProfile } from "../accounts/profile-context";
 import { asStorageError } from "../data/storage-error";
 import { todayInJakarta } from "../domain/calendar";
 import { formatRupiahInput } from "../domain/money";
+import { safeReturnTo } from "../navigation";
 import { useBeforeInputSelection } from "../useBeforeInputSelection";
 import { useCaretRestore } from "../useCaretRestore";
 import { useJakartaToday } from "../useJakartaToday";
@@ -101,6 +108,10 @@ export function TransactionForm({
   const { repo } = useProfile();
   const { hideAmounts } = usePreferences();
   const navigate = useNavigate();
+  const location = useLocation();
+  const returnFromHistory =
+    safeReturnTo(location.state?.returnTo, "") === returnTo &&
+    typeof location.state?.returnTo === "string";
   const fieldId = useId();
   const [initial] = useState(() => initialDraft(profile, existing));
   const [draft, setDraft] = useState(initial);
@@ -344,7 +355,12 @@ export function TransactionForm({
           {profile.settings ? "Buka Pengaturan" : "Mulai mencatat"}
         </Link>
         {!existing && (
-          <Link className="text-link" to="/emas/baru?aksi=beli">
+          <Link
+            className="text-link"
+            to="/emas/baru?aksi=beli"
+            replace
+            state={{ returnTo, fromHistory: returnFromHistory }}
+          >
             Emas
           </Link>
         )}
@@ -365,7 +381,12 @@ export function TransactionForm({
             mengubah transaksi.
           </p>
           {!existing && (
-            <Link className="text-link" to="/emas/baru?aksi=beli">
+            <Link
+              className="text-link"
+              to="/emas/baru?aksi=beli"
+              replace
+              state={{ returnTo, fromHistory: returnFromHistory }}
+            >
               Emas
             </Link>
           )}
@@ -388,7 +409,13 @@ export function TransactionForm({
                 onChange={(event) => {
                   const value = event.target.value;
                   if (value === "gold") {
-                    void navigate("/emas/baru?aksi=beli");
+                    void navigate("/emas/baru?aksi=beli", {
+                      replace: true,
+                      state: {
+                        returnTo,
+                        fromHistory: returnFromHistory,
+                      },
+                    });
                     return;
                   }
                   if (value === "debt" || value === "paylater") {

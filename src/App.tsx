@@ -38,13 +38,13 @@ export default function App() {
             </Route>
             <Route path="baru" element={<CashEditorPage />} />
             <Route path="emas" element={<GoldPage />}>
+              <Route path="baru" element={<GoldTransactionPage />} />
               <Route path=":id" element={<GoldDetailPage />} />
               <Route
                 path=":id/ubah"
                 element={<GoldTransactionEditPage base="/emas" />}
               />
             </Route>
-            <Route path="emas/baru" element={<GoldTransactionPage />} />
             <Route path="tagihan" element={<BillsPage />} />
             <Route path="tagihan/:id" element={<BillDetailPage />} />
             <Route path="tagihan/:id/ubah" element={<LiabilityEditorPage />} />

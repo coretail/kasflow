@@ -1,4 +1,11 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type MouseEvent,
+} from "react";
 import {
   Link,
   useBeforeUnload,
@@ -23,6 +30,7 @@ import {
   parseRupiah,
   positiveRupiah,
 } from "../domain/money";
+import { safeReturnTo, setPendingNotice } from "../navigation";
 import Nominal from "../Nominal";
 import PageTitle from "../PageTitle";
 import { usePreferences } from "../preferences/preferences";
@@ -104,6 +112,13 @@ function GoldTransactionForm({
     typeof location.state?.returnNotice === "string"
       ? location.state.returnNotice
       : undefined;
+  const requestedReturnTo = safeReturnTo(location.state?.returnTo, "");
+  const destination = existing
+    ? `${base}/${existing.id}`
+    : requestedReturnTo || "/emas";
+  const fromHistory =
+    location.state?.fromHistory === true &&
+    (Boolean(existing) || requestedReturnTo !== "");
   const today = useJakartaToday();
   const existingAccount = existing
     ? profile.accounts.find((account) => account.id === existing.accountId)
@@ -186,6 +201,45 @@ function GoldTransactionForm({
     setChangedCreate(undefined);
     setReviewOpen(false);
     setDraft((current) => ({ ...current, [field]: value }));
+  }
+
+  function leave(notice?: string) {
+    allowExit.current = true;
+    if (blocker.state === "blocked") blocker.reset();
+    if (fromHistory) {
+      if (notice) setPendingNotice(destination, notice);
+      void navigate(-1);
+      return;
+    }
+    void navigate(destination, {
+      replace: true,
+      state: notice
+        ? { notice, returnNotice }
+        : existing
+          ? { returnNotice }
+          : undefined,
+    });
+  }
+
+  function goBack(event: MouseEvent<HTMLAnchorElement>) {
+    if (
+      event.metaKey ||
+      event.ctrlKey ||
+      event.altKey ||
+      event.shiftKey ||
+      event.button !== 0
+    ) {
+      return;
+    }
+    event.preventDefault();
+    if (fromHistory) {
+      void navigate(-1);
+      return;
+    }
+    void navigate(destination, {
+      replace: true,
+      state: existing ? { returnNotice } : undefined,
+    });
   }
 
   const data: GoldTransactionDraft = {
@@ -334,11 +388,7 @@ function GoldTransactionForm({
           id: createId,
           approved: impact,
         });
-      allowExit.current = true;
-      void navigate(existing ? `${base}/${existing.id}` : "/emas", {
-        replace: true,
-        state: { notice: "Transaksi emas tersimpan.", returnNotice },
-      });
+      leave("Transaksi emas tersimpan.");
     } catch (failure) {
       const error = asStorageError(failure);
       setApproved(undefined);
@@ -409,7 +459,6 @@ function GoldTransactionForm({
     !existing &&
     Boolean(draft.accountId) &&
     (selectedAccount === undefined || selectedAccount.archivedAt !== null);
-  const returnTo = existing ? `${base}/${existing.id}` : "/emas";
   if (!activeAccounts.length && !existing)
     return (
       <section className="panel cash-editor">
@@ -438,8 +487,9 @@ function GoldTransactionForm({
           <p>Tampilkan nominal untuk mengisi transaksi emas.</p>
           <Link
             className="text-link"
-            to={returnTo}
+            to={destination}
             state={existing ? { returnNotice } : undefined}
+            onClick={goBack}
           >
             Kembali ke emas
           </Link>
@@ -666,8 +716,9 @@ function GoldTransactionForm({
             </button>
             <Link
               className="text-link"
-              to={returnTo}
+              to={destination}
               state={existing ? { returnNotice } : undefined}
+              onClick={goBack}
             >
               Kembali
             </Link>

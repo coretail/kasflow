@@ -9,9 +9,15 @@ import {
   Settings,
   Wallet,
 } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { NavLink, Outlet, useLocation } from "react-router";
 import StorageStatus from "./data/StorageStatus";
+import {
+  getNavigationNotice,
+  safeReturnTo,
+  subscribeNavigationNotice,
+  syncNavigationNotice,
+} from "./navigation";
 import { usePreferences } from "./preferences/preferences";
 
 const menu = [
@@ -31,16 +37,23 @@ const menu = [
 export default function AppShell() {
   const { hideAmounts, toggleAmounts } = usePreferences();
   const { pathname, state } = useLocation();
-  const notice = typeof state?.notice === "string" ? state.notice : "";
+  const stateNotice = typeof state?.notice === "string" ? state.notice : "";
+  const routeNotice = useSyncExternalStore(
+    subscribeNavigationNotice,
+    getNavigationNotice,
+    getNavigationNotice,
+  );
   const previousPath = useRef(pathname);
   const main = useRef<HTMLElement>(null);
+  const notice =
+    stateNotice || (routeNotice?.path === pathname ? routeNotice.text : "");
 
   useEffect(() => {
-    if (previousPath.current !== pathname) {
-      previousPath.current = pathname;
-      main.current?.focus();
-      window.scrollTo(0, 0);
-    }
+    if (previousPath.current === pathname) return;
+    previousPath.current = pathname;
+    main.current?.focus();
+    window.scrollTo(0, 0);
+    syncNavigationNotice(pathname);
   }, [pathname]);
 
   return (
@@ -81,7 +94,11 @@ export default function AppShell() {
           <NavLink
             key={to}
             to={to}
-            state={to === "/baru" ? { returnTo: pathname } : undefined}
+            state={
+              to === "/baru"
+                ? { returnTo: safeReturnTo(pathname, "/") }
+                : undefined
+            }
             end={to === "/"}
             aria-label={label}
             className={`nav-link ${desktopOnly ? "nav-desktop-only" : ""} ${to === "/baru" ? "nav-create" : ""}`}
