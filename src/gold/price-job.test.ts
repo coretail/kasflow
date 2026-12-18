@@ -1251,4 +1251,98 @@ describe("gold price store execution isolation and cleanup", () => {
       newFile,
     );
   });
+
+  it("keeps the actual job report when onReport throws once", async () => {
+    const directory = await temporaryDirectory();
+    const store = createFileGoldPriceStore({ directory });
+    const reports: unknown[] = [];
+    let thrown = false;
+    const job = createGoldPriceJob({
+      adapter: createFixtureGoldPriceAdapter(() => ({
+        points: completePoints("2026-12-18"),
+      })),
+      store,
+      onReport: (report) => {
+        reports.push(report);
+        if (!thrown) {
+          thrown = true;
+          throw new Error("monitoring failure");
+        }
+      },
+    });
+
+    const report = await job.run(at10);
+
+    expect(report).toMatchObject({
+      status: "completed",
+      failureKind: null,
+      published: true,
+    });
+    expect(reports).toHaveLength(1);
+    expect(reports[0]).toMatchObject({
+      status: "completed",
+      published: true,
+    });
+    const expected = structuredClone(completeGoldPrices);
+    for (const price of expected.prices) {
+      price.fetchedAt = at10.toISOString();
+    }
+    expect(
+      JSON.parse(
+        await nodeFs.readFile(join(directory, "gold-prices.json"), "utf8"),
+      ),
+    ).toEqual(expected);
+  });
+
+  it("keeps the actual job report when releasing the lock fails after publication", async () => {
+    const directory = await temporaryDirectory();
+    const failingFs: GoldPriceFileSystem = {
+      mkdir: nodeFs.mkdir,
+      readFile: nodeFs.readFile,
+      readdir: nodeFs.readdir,
+      unlink: nodeFs.unlink,
+      open: nodeFs.open,
+      stat: nodeFs.stat,
+      rename: nodeFs.rename,
+      writeFile: (async (path: string, data: string, options?: unknown) => {
+        if (
+          String(path).includes(".lock.gen.") &&
+          typeof data === "string" &&
+          data.includes('"released":true')
+        ) {
+          throw Object.assign(new Error("cleanup failure"), { code: "EIO" });
+        }
+        return nodeFs.writeFile(path, data, options as never);
+      }) as unknown as GoldPriceFileSystem["writeFile"],
+    };
+    const store = createFileGoldPriceStore({ directory, fs: failingFs });
+    const reports: unknown[] = [];
+    const job = createGoldPriceJob({
+      adapter: createFixtureGoldPriceAdapter(() => ({
+        points: completePoints("2026-12-18"),
+      })),
+      store,
+      onReport: (report) => {
+        reports.push(report);
+      },
+    });
+
+    const report = await job.run(at10);
+
+    expect(report).toMatchObject({
+      status: "completed",
+      failureKind: null,
+      published: true,
+    });
+    expect(reports).toHaveLength(1);
+    const expected = structuredClone(completeGoldPrices);
+    for (const price of expected.prices) {
+      price.fetchedAt = at10.toISOString();
+    }
+    expect(
+      JSON.parse(
+        await nodeFs.readFile(join(directory, "gold-prices.json"), "utf8"),
+      ),
+    ).toEqual(expected);
+  });
 });

@@ -132,7 +132,11 @@ export function createGoldPriceJob({
   onReport,
 }: GoldPriceJobOptions): GoldPriceJob {
   async function emit(report: GoldPriceJobReport): Promise<GoldPriceJobReport> {
-    await onReport?.(report);
+    try {
+      await onReport?.(report);
+    } catch {
+      // Monitoring failure must not change or duplicate the job outcome.
+    }
     return report;
   }
 
