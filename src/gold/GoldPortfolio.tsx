@@ -217,7 +217,10 @@ export function GoldValuationSummary({
         <div>
           <dt>Laba/rugi terealisasi</dt>
           <dd>
-            <GainResult value={valuation.totalRealizedGain} />
+            <GainResult
+              value={valuation.totalRealizedGain}
+              unavailable={valuation.totalRealizedGainUnavailable}
+            />
           </dd>
         </div>
       </dl>
@@ -311,7 +314,10 @@ function brandDetail(row: GoldBrandValuation) {
         <div>
           <dt>Laba/rugi terealisasi</dt>
           <dd>
-            <GainResult value={row.realizedGain} />
+            <GainResult
+              value={row.realizedGain}
+              unavailable={row.realizedGainUnavailable}
+            />
           </dd>
         </div>
       </dl>

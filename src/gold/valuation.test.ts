@@ -433,6 +433,54 @@ it("keeps grams and estimates when the total cost basis overflows", () => {
   expect(valued.byBrand.get("UBS")?.estimate).toBe(2_100_000);
 });
 
+it("keeps valid holdings when total realized gain overflows", () => {
+  const costs = goldCostBasis(
+    [
+      {
+        brand: "ANTAM",
+        weightUnits: 10_000,
+        openingCost: 5_000_000_000_000_000,
+      },
+      {
+        brand: "UBS",
+        weightUnits: 10_000,
+        openingCost: 5_000_000_000_000_000,
+      },
+      { brand: "Galeri 24", weightUnits: 10_000, openingCost: 2_000_000 },
+    ],
+    [sell("sa", "ANTAM", 1, 2_100_000), sell("su", "UBS", 1, 2_100_000)],
+  );
+  const valued = goldValuation(
+    costs,
+    references([point("Galeri 24", 2_100_000)]),
+    today,
+  );
+  expect(valued.totalWeightUnits).toBe(10_000);
+  expect(valued.totalEstimate).toBe(2_100_000);
+  expect(valued.totalCostBasis).toBe(2_000_000);
+  expect(valued.totalPotential).toBe(100_000);
+  expect(valued.totalPotentialPercent).toBe(5);
+  expect(valued.totalRealizedGain).toBeNull();
+  expect(valued.totalRealizedGainUnavailable).toBe(true);
+  expect(valued.byBrand.get("ANTAM")).toMatchObject({
+    weightUnits: 0,
+    realizedGain: -4_999_999_997_900_000,
+    realizedGainUnavailable: false,
+  });
+  expect(valued.byBrand.get("UBS")).toMatchObject({
+    weightUnits: 0,
+    realizedGain: -4_999_999_997_900_000,
+    realizedGainUnavailable: false,
+  });
+  expect(valued.byBrand.get("Galeri 24")).toMatchObject({
+    weightUnits: 10_000,
+    estimate: 2_100_000,
+    potential: 100_000,
+    realizedGain: 0,
+    realizedGainUnavailable: false,
+  });
+});
+
 it("rounds each brand once to Rupiah and guards total overflow", () => {
   const costs = goldCostBasis(
     [

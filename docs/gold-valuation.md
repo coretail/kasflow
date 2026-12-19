@@ -4,7 +4,7 @@ Status: PR-16 diimplementasikan pada branch `feat/gold-valuation`. Gerbang Fase 
 
 ## Implementasi
 
-- `src/domain/gold-valuation.ts` menghitung modal berjalan per merek dari saldo awal dan mutasi emas, mengalokasikan modal jual dengan pembulatan setengah ke atas sekali, dan menandai hasil yang tidak diketahui saat modal awal kosong. Overflow modal dan rata-rata per merek/agregat diisolasi dengan BigInt: nilai yang gagal menjadi `Tidak tersedia` tanpa menghilangkan gram, estimasi, atau merek lain.
+- `src/domain/gold-valuation.ts` menghitung modal berjalan per merek dari saldo awal dan mutasi emas, mengalokasikan modal jual dengan pembulatan setengah ke atas sekali, dan menandai hasil yang tidak diketahui saat modal awal kosong. Overflow modal, rata-rata, dan laba/rugi terealisasi per merek/agregat diisolasi dengan BigInt: nilai yang gagal menjadi `Tidak tersedia` tanpa menghilangkan gram, estimasi, atau merek lain.
 - `src/gold/valuation.ts` menggabungkan modal dengan acuan buyback otomatis/manual, menghitung estimasi per merek, potensi laba/rugi, persentase dua desimal, cakupan parsial/lengkap, rentang tanggal, serta status harga lama/kedaluwarsa. Ringkasan membedakan harga kosong, estimasi per merek gagal, dan overflow total; Beranda memakai pesan yang sama.
 - `/emas` menampilkan ringkasan valuasi, rincian per merek, panel harga jual/buyback, status offline/gagal, aksi Perbarui, tautan harga manual dan Lengkapi modal awal. Beranda memakai selector yang sama sehingga estimasi buyback dan tanggalnya cocok dengan /emas.
 - `src/gold/GoldPriceChart.tsx` menampilkan grafik 30 hari kalender Jakarta dengan Recharts `3.11.3`: garis solid buyback, garis putus-putus harga jual, celah untuk tanggal tanpa publikasi, keterangan satu titik, pemilih merek, tooltip tanggal, dan tabel aksesibel. Hanya titik publik yang dipakai; harga manual tidak masuk grafik.
@@ -16,6 +16,7 @@ Status: PR-16 diimplementasikan pada branch `feat/gold-valuation`. Gerbang Fase 
 - E2E AC20 menjalankan jual 1 g, perubahan buyback ke Rp1.700.000/g, lalu membandingkan saldo kas dan transaksi sebelum/sesudah perubahan harga. E2E AC22 menjalankan cakupan parsial, harga manual, lalu harga otomatis tanggal sama yang menggantikan manual tanpa mengubah transaksi.
 - Pesan ketersediaan membedakan harga kosong, estimasi per merek gagal, dan overflow total pada /emas dan Beranda.
 - Overflow modal per merek dan agregat diisolasi; gram, estimasi merek lain, dan nilai valid tetap tampil. Nilai yang gagal ditandai `Tidak tersedia`, dan laba/rugi total tidak ditampilkan bila komponennya tidak lengkap.
+- Overflow laba/rugi terealisasi per merek dan agregat juga diisolasi. Hasil yang melewati batas aman menjadi `Tidak tersedia`, sedangkan `Belum diketahui` tetap khusus untuk modal awal kosong. Saldo gram, kas, estimasi, modal, dan hasil lain yang valid tidak berubah.
 
 ## Rekonsiliasi AC16–AC24
 

@@ -687,6 +687,89 @@ it("keeps grams and valid brands when the total cost basis overflows", () => {
   expect(within(ubs).getAllByText("Rp2.000.000").length).toBeGreaterThan(0);
 });
 
+it("shows realized gain overflow as unavailable without hiding valid holdings", () => {
+  state = {
+    status: "ready",
+    profile: profileWith(
+      [
+        goldSell("sa", "ANTAM", 10_000, 2_100_000, "2026-12-10"),
+        goldSell("su", "UBS", 10_000, 2_100_000, "2026-12-11"),
+      ],
+      [
+        {
+          id: "a",
+          createdAt: "2026-12-01T03:00:00.000Z",
+          updatedAt: "2026-12-01T03:00:00.000Z",
+          revision: 1,
+          brand: "ANTAM",
+          weightUnits: 10_000,
+          openingCost: 5_000_000_000_000_000,
+        },
+        {
+          id: "u",
+          createdAt: "2026-12-01T03:00:00.000Z",
+          updatedAt: "2026-12-01T03:00:00.000Z",
+          revision: 1,
+          brand: "UBS",
+          weightUnits: 10_000,
+          openingCost: 5_000_000_000_000_000,
+        },
+        {
+          id: "g",
+          createdAt: "2026-12-01T03:00:00.000Z",
+          updatedAt: "2026-12-01T03:00:00.000Z",
+          revision: 1,
+          brand: "Galeri 24",
+          weightUnits: 10_000,
+          openingCost: 2_000_000,
+        },
+      ],
+    ),
+  };
+  goldPriceState = readyPrices([pricePoint("Galeri 24", 2_100_000)]);
+  const view = show();
+  const summary = screen.getByRole("region", { name: "Ringkasan valuasi" });
+  const brands = screen.getByRole("region", { name: "Valuasi per merek" });
+  expect(screen.getAllByText("1,0000 g").length).toBeGreaterThan(0);
+  expect(summary).toHaveTextContent("Rp2.100.000");
+  expect(summary).toHaveTextContent("+Rp100.000");
+  expect(within(summary).getByText("Tidak tersedia")).toBeInTheDocument();
+  expect(
+    within(brands).getAllByText("-Rp4.999.999.997.900.000").length,
+  ).toBeGreaterThanOrEqual(2);
+  expect(
+    screen.queryByText("Saldo emas belum dapat dihitung"),
+  ).not.toBeInTheDocument();
+  view.unmount();
+
+  localStorage.setItem(hideAmountsKey, "true");
+  show();
+  expect(
+    screen.getAllByText("Hasil investasi disembunyikan").length,
+  ).toBeGreaterThan(0);
+  expect(screen.queryByText("Tidak tersedia")).not.toBeInTheDocument();
+});
+
+it("shows a per-brand realized gain overflow as unavailable", () => {
+  const cycles = [1, 2, 3].flatMap((cycle) => [
+    goldBuy(
+      `b${cycle}`,
+      "ANTAM",
+      10_000,
+      5_000_000_000_000_000,
+      `2026-12-0${cycle * 2 - 1}`,
+    ),
+    goldSell(`s${cycle}`, "ANTAM", 10_000, 1, `2026-12-0${cycle * 2}`),
+  ]);
+  state = { status: "ready", profile: profileWith(cycles) };
+  show();
+  const brands = screen.getByRole("region", { name: "Valuasi per merek" });
+  const antam = within(brands)
+    .getByRole("heading", { name: "ANTAM" })
+    .closest(".account-preview") as HTMLElement;
+  expect(within(antam).getByText("Tidak tersedia")).toBeInTheDocument();
+});
+
 it("keeps holdings and actions when the valuation itself cannot be computed", () => {
   state = {
     status: "ready",

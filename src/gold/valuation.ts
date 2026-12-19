@@ -26,6 +26,7 @@ export interface GoldBrandValuation {
   potential: number | null;
   potentialPercent: number | null;
   realizedGain: number | null;
+  realizedGainUnavailable: boolean;
   price: GoldPriceReference | null;
   priceStale: boolean;
   priceIsToday: boolean;
@@ -43,6 +44,7 @@ export interface GoldValuation {
   totalPotential: number | null;
   totalPotentialPercent: number | null;
   totalRealizedGain: number | null;
+  totalRealizedGainUnavailable: boolean;
   heldBrandCount: number;
   pricedBrandCount: number;
   missingBrands: string[];
@@ -133,6 +135,7 @@ export function goldValuation(
           ? percentOf(potential, cost.costBasis)
           : null,
       realizedGain: cost.realizedGain,
+      realizedGainUnavailable: cost.realizedGainUnavailable,
       price,
       priceStale: price ? isStale(price.publishedDate, today) : false,
       priceIsToday: price ? price.publishedDate === today : false,
@@ -212,6 +215,7 @@ export function goldValuation(
         ? percentOf(totalPotential, costs.totalCostBasis)
         : null,
     totalRealizedGain: costs.totalRealizedGain,
+    totalRealizedGainUnavailable: costs.totalRealizedGainUnavailable,
     heldBrandCount,
     pricedBrandCount,
     missingBrands,

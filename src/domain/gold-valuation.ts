@@ -26,6 +26,7 @@ export interface GoldBrandCost {
   averageCostPerGram: number | null;
   averageCostUnavailable: boolean;
   realizedGain: number | null;
+  realizedGainUnavailable: boolean;
 }
 
 export interface GoldCostSummary {
@@ -34,6 +35,7 @@ export interface GoldCostSummary {
   totalCostBasis: number | null;
   totalCostBasisUnavailable: boolean;
   totalRealizedGain: number | null;
+  totalRealizedGainUnavailable: boolean;
 }
 
 interface BrandState {
@@ -185,6 +187,15 @@ export function goldCostBasis(
         averageCostUnavailable = true;
       }
     }
+    let realizedGain: number | null = null;
+    let realizedGainUnavailable = false;
+    if (!state.realizedUnknown) {
+      try {
+        realizedGain = rupiahFromBigInt(state.realized);
+      } catch {
+        realizedGainUnavailable = true;
+      }
+    }
     byBrand.set(brand, {
       brand,
       weightUnits: Number(state.units),
@@ -192,9 +203,8 @@ export function goldCostBasis(
       costBasisUnavailable,
       averageCostPerGram,
       averageCostUnavailable,
-      realizedGain: state.realizedUnknown
-        ? null
-        : rupiahFromBigInt(state.realized),
+      realizedGain,
+      realizedGainUnavailable,
     });
   }
   if (totalUnits > MAX_SAFE) throw new RangeError("Total gram tidak aman.");
@@ -207,11 +217,21 @@ export function goldCostBasis(
       totalCostBasisUnavailable = true;
     }
   }
+  let totalRealizedGain: number | null = null;
+  let totalRealizedGainUnavailable = false;
+  if (!realizedUnknown) {
+    try {
+      totalRealizedGain = rupiahFromBigInt(totalRealized);
+    } catch {
+      totalRealizedGainUnavailable = true;
+    }
+  }
   return {
     byBrand,
     totalWeightUnits: Number(totalUnits),
     totalCostBasis,
     totalCostBasisUnavailable,
-    totalRealizedGain: realizedUnknown ? null : rupiahFromBigInt(totalRealized),
+    totalRealizedGain,
+    totalRealizedGainUnavailable,
   };
 }
