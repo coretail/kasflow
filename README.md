@@ -4,7 +4,7 @@ KasFlow is a local-first personal finance app. The product and interface require
 
 ## Project status
 
-Phases 0, 1, 2, 3A, and 3B are merged to `main`. Phase 4 report selectors are implemented on `feat/report-selectors` and await review.
+Phases 0, 1, 2, 3A, and 3B are merged to `main`. Phase 4 report selectors (PR-17) are merged; the dashboard UI (PR-18, `feat/dashboard`) awaits review.
 
 Available today:
 
@@ -14,8 +14,9 @@ Available today:
 - Phase 3A: debts and PayLater with installment schedules, partial and full payments with oldest-first allocation, payment edit and deletion, settled/open bill tabs, due-date priorities and warnings, and history integration for liability events.
 - Phase 3B: local gold ledger with opening balances, purchases, sales, and corrections; automatic public price cache and manual references; portfolio cost basis and valuation; and a 30-day accessible price chart with privacy-mode masking.
 - Phase 4 (PR-17): pure report selectors for weekly, monthly, and yearly cash-flow points, financing and gold investment details, period bills, current remaining, and spending categories.
+- Phase 4 (PR-18): Beranda dashboard with balances, simulated balance after obligations, gold estimate summary, next bill, period navigation, cash-flow metrics, categories, paired Recharts bars, accessible table, recent history, and full privacy masking.
 
-Phase 3B evidence and the remaining real-source, real-device, and restore checks are tracked in [docs/gold-valuation.md](docs/gold-valuation.md). Report selector rules, reconciliation evidence, and pending dashboard work are tracked in [docs/reports.md](docs/reports.md).
+Phase 3B evidence and the remaining real-source, real-device, and restore checks are tracked in [docs/gold-valuation.md](docs/gold-valuation.md). Report selector rules, dashboard reconciliation evidence, and pending Phase 4 gate items are tracked in [docs/reports.md](docs/reports.md).
 
 ## Development
 

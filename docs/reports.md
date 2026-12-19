@@ -1,6 +1,6 @@
 # Selector laporan dan gerbang Fase 4
 
-Status: PR-17 diimplementasikan pada branch `feat/report-selectors`. UI Beranda, grafik Recharts, dan tabel aksesibel dikerjakan di PR-18.
+Status: PR-17 (`feat/report-selectors`) sudah merged ke `main`. UI Beranda pada PR-18 (`feat/dashboard`) siap direview. Fase 4 belum ditutup sampai kedua PR merged dan seluruh bukti wajib tersedia.
 
 ## Implementasi
 
@@ -57,6 +57,26 @@ reportSummary(profile, period, today) => {
 - `src/reports/report.scale.test.ts` memastikan agregasi 10.000 transaksi dan 1.000 kewajiban menghasilkan angka yang sama dan selesai di bawah 1 detik.
 - `scripts/report-benchmark.ts` mengukur 30 pengulangan setelah 3 pemanasan; jalankan dengan `npx jiti scripts/report-benchmark.ts`.
 
+## Beranda dan laporan (PR-18)
+
+- `src/reports/DashboardPage.tsx` merender Beranda dari `reportSummary` tanpa menghitung ulang saldo, arus kas, tagihan, atau kategori di JSX. `src/reports/dashboard.ts` hanya memformat label periode, persentase, dan sumbu grafik.
+- Ringkasan di atas kontrol periode: saldo aktual, kewajiban aktif, saldo setelah kewajiban berlabel `simulasi`, total gram emas dengan estimasi buyback terpisah dari kas, dan tagihan berikutnya.
+- Tagihan berikutnya memakai `summarizeNextBill` (tunggakan lewat tempo lebih dahulu, lalu jatuh tempo terdekat, utang tanpa tempo, atau keadaan kosong) dengan tautan ke `/tagihan`; detail menautkan ke `/tagihan/:id`.
+- Emas memakai `useGoldValuation`, `GoldWeight`, dan `GoldEstimateNote` dari modul emas bersama: total gram tetap tampil saat valuasi gagal, cakupan parsial dan merek belum tercakup disebutkan, harga kosong dibedakan dari estimasi tidak tersedia, serta tanggal/rentang dan peringatan harga lama diwarisi dari komponen bersama. Tautan mengarah ke `/emas`.
+- Periode Mingguan, Bulanan (default), Tahunan, Sebelumnya, Berikutnya, dan Kini memakai `reportPeriod`/`moveReportPeriod` dan `useJakartaToday`, sehingga pergantian hari Jakarta dan aplikasi aktif kembali mengikuti periode terkini. Navigasi periode hanya mengubah laporan; saldo, kewajiban, emas, tagihan terdekat, dan maksimal lima peristiwa terbaru sesuai urutan Riwayat tidak berubah.
+- Laporan menampilkan uang masuk, uang keluar, arus bersih bertanda, pendapatan, belanja, pembiayaan masuk/keluar, investasi emas masuk/keluar, tagihan periode, sisa tagihan periode, serta kategori terbesar dahulu dengan nominal dan persentase. Teks “Belanja termasuk biaya transfer. Pembayaran tagihan ada di pembiayaan.” selalu tampil. Periode tanpa arus atau belanja menampilkan keadaan kosong.
+- Grafik Recharts memakai batang berpasangan, sumbu nilai dari nol, legenda bersimbol berbeda, tooltip untuk sentuh/fokus keyboard, serta tombol `Lihat tabel` dengan tanggal dan nilai lengkap. Semua titik periode dipertahankan termasuk interval nol; layar sempit hanya mengurangi label sumbu.
+- Mode privat menyembunyikan nominal, gram, persentase, grafik, tabel, dan nama aksesibel (`Nominal disembunyikan`, `Berat disembunyikan`, `Persentase disembunyikan`). Tidak ada backup, restore, atau service worker di PR ini.
+- Bukti tangkapan layar sintetis: `docs/review/dashboard/dashboard-desktop.png` dan `docs/review/dashboard/dashboard-phone.png` (dihasilkan oleh `e2e/dashboard.spec.ts` dengan `KASFLOW_CAPTURE_DASHBOARD_REVIEW=1`).
+
+### Rekonsiliasi gerbang Fase 4
+
+- FIxture `reportProfile()` (Rp2.000.000 awal, gaji Rp5.000.000, belanja Rp500.000, PayLater Rp1.200.000, pembayaran Rp400.000, saldo awal emas ANTAM 1,1000 g dengan harga 15 Desember 2026 suku buyback Rp2.204.000) dirender di Beranda: saldo aktual Rp6.100.000, kewajiban aktif Rp800.000, saldo setelah kewajiban simulasi Rp5.300.000, uang masuk Rp5.000.000, uang keluar Rp900.000, arus kas bersih +Rp4.100.000, pendapatan Rp5.000.000, belanja Rp500.000, pembiayaan keluar Rp400.000, investasi Rp0, tagihan periode Rp400.000, sisa Rp0, kategori Makanan & minuman Rp500.000 (100%), estimasi emas Rp2.424.400. Ini dicocokkan oleh `src/reports/DashboardPage.test.tsx` dan `e2e/dashboard.spec.ts` terhadap fixture PR-17 dan urutan Riwayat.
+- AC09 diuji lewat UI (`e2e/dashboard.spec.ts`): pembayaran Rp400.000 tanggal 20 Desember 2026 untuk tagihan jatuh tempo 5 Januari 2027. Desember mencatat kas keluar Rp400.000 dan arus bersih -Rp400.000 dengan tagihan periode Rp0; Januari 2027 mencatat kas keluar Rp0 dan tagihan periode Rp400.000 dengan sisa Rp0; saldo aktual Rp600.000, tagihan berikutnya, dan data hari ini tidak berubah saat pindah periode lalu kembali ke Kini.
+- AC14 diuji lewat `e2e/dashboard.spec.ts`: fokus keyboard pada grafik dan tooltip, tombol tabel, tombol periode, mode privat, dua tema, label aksesibel, serta viewport 320/390/768/1440 px tanpa halaman melebar. Pergantian sumber harga emas manual ke otomatis dan data parsial diuji tanpa mengubah saldo kas.
+- `src/reports/dashboard.test.ts` memeriksa format label periode mingguan lintas tahun, bulanan, tahunan, label sumbu, persentase, dan sumbu ringkas.
+- `src/reports/DashboardPage.test.tsx` memeriksa rekonsiliasi angka, AC09, loading tanpa nol palsu, galat dengan pemulihan, onboarding, pergantian sumber emas dan cakupan parsial, mode privat, serta isolasi overflow saldo.
+
 ## Benchmark agregasi kewajiban
 
 Lingkungan: Windows, Node 24, profil sintetis 10.000 transaksi dan 1.000 kewajiban, 30 pengulangan setelah 3 pemanasan.
@@ -73,6 +93,9 @@ Target spec p95 ganti periode ≤1 detik terpenuhi. Benchmark ini dijalankan di 
 
 | Bukti | Status |
 | --- | --- |
-| UI Beranda, grafik berpasangan, tabel aksesibel, tagihan terdekat, transaksi terbaru, dan mode privasi | PR-18 |
-| Perbandingan angka UI dengan fixture dan AC14 | PR-18 |
-| Pengujian perangkat nyata dan pembaca layar | Fase 6 |
+| UI Beranda, grafik berpasangan, tabel aksesibel, tagihan terdekat, transaksi terbaru, dan mode privasi | Tersedia di PR-18 (`feat/dashboard`), menunggu review dan merge |
+| Perbandingan angka UI dengan fixture dan AC14 | Tersedia di PR-18 (unit, integrasi, Playwright lokal) |
+| Uji keyboard dan pembaca layar pada perangkat Android nyata (TalkBack) | Tertunda, Fase 6 |
+| Uji manual Chrome Android, Edge, dan Safari nyata | Tertunda, Fase 6 |
+| Pengujian PWA/service worker, backup, dan restore | Belum dimulai (di luar PR-18) |
+| Fase 4 selesai | Belum; menunggu kedua PR merged dan seluruh bukti wajib tersedia |

@@ -61,8 +61,13 @@ test("AC03 transfer posts once, separates the fee, and reconciles both accounts 
   const total = page.getByRole("region", { name: "Saldo aktual" });
   await expect(total).toContainText("Rp1.097.500");
   await expect(
-    page.getByRole("region", { name: "Transaksi terbaru" }),
+    page
+      .locator(".report-primary > div")
+      .filter({ hasText: "Arus kas bersih" }),
   ).toContainText("-Rp2.500");
+  await expect(
+    page.getByRole("region", { name: "Transaksi terbaru" }),
+  ).toContainText("Pindah dana sintetis");
   await assertBalances(page, "Rp497.500", "Rp600.000");
 
   await page.getByRole("link", { name: "Riwayat", exact: true }).click();
@@ -95,6 +100,11 @@ test("AC03 transfer posts once, separates the fee, and reconciles both accounts 
   await assertBalances(page, "Rp600.000", "Rp500.000");
   await page.getByRole("link", { name: "Beranda", exact: true }).click();
   await expect(total).toContainText("Rp1.100.000");
+  await expect(
+    page
+      .locator(".report-primary > div")
+      .filter({ hasText: "Arus kas bersih" }),
+  ).toContainText("Rp0");
   await expect(
     page
       .getByRole("region", { name: "Transaksi terbaru" })

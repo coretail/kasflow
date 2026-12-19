@@ -130,6 +130,8 @@ Pada setiap tahap terverifikasi pula: setiap payment terhubung tepat satu repaym
 
 **Gerbang fase.** Verifikasi laporan terhadap riwayat, termasuk pembayaran lebih awal, dan pastikan periode tidak mengubah saldo aktual.
 
+Status Fase 4: PR-17 sudah merged ke `main`; PR-18 pada branch `feat/dashboard` menunggu review dan belum di-merge. Fase 4 belum ditandai selesai sampai PR-18 masuk `main` dan seluruh bukti wajib tersedia. Rekonsiliasi angka sintetis, hasil pengujian, dan bukti yang tertunda dicatat di [docs/reports.md](docs/reports.md).
+
 ## Fase 5 — Backup dan pemulihan
 
 | PR dan branch | Implementasi | Bukti sebelum merge |

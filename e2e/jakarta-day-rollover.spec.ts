@@ -47,9 +47,13 @@ test("switches the monthly report to January at Jakarta midnight without a reloa
     page.getByRole("heading", { name: "Beranda", level: 1 }),
   ).toBeVisible();
 
-  const latest = page.getByRole("region", { name: "Transaksi terbaru" });
-  await expect(latest).toContainText("Arus kas bersih bulan ini");
-  await expect(latest.getByText("Rp0", { exact: true })).toBeVisible();
+  const report = page.getByRole("region", { name: "Laporan" });
+  await expect(report).toContainText("Januari 2027");
+  await expect(
+    page
+      .locator(".report-primary > div")
+      .filter({ hasText: "Arus kas bersih" }),
+  ).toContainText("Rp0");
   await expect(
     page.getByRole("region", { name: "Saldo aktual" }),
   ).toContainText("Rp1.500.000");
@@ -67,12 +71,22 @@ test("uses the new Jakarta date when the app becomes visible again after midnigh
   await page.evaluate(() => {
     document.dispatchEvent(new Event("visibilitychange"));
   });
-  const latest = page.getByRole("region", { name: "Transaksi terbaru" });
-  await expect(latest.getByText("Rp0", { exact: true })).toBeVisible();
+  const report = page.getByRole("region", { name: "Laporan" });
+  await expect(report).toContainText("Januari 2027");
+  await expect(
+    page
+      .locator(".report-primary > div")
+      .filter({ hasText: "Arus kas bersih" }),
+  ).toContainText("Rp0");
 
   await page.evaluate(() => {
     window.dispatchEvent(new Event("focus"));
     window.dispatchEvent(new Event("pageshow"));
   });
-  await expect(latest.getByText("Rp0", { exact: true })).toBeVisible();
+  await expect(report).toContainText("Januari 2027");
+  await expect(
+    page
+      .locator(".report-primary > div")
+      .filter({ hasText: "Arus kas bersih" }),
+  ).toContainText("Rp0");
 });

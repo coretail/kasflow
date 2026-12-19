@@ -43,8 +43,13 @@ test("reconciles AC01 and AC02 after creation, correction and deletion", async (
   const total = page.getByRole("region", { name: "Saldo aktual" });
   await expect(total).toContainText("Rp1.300.000");
   await expect(
-    page.getByRole("region", { name: "Transaksi terbaru" }),
+    page
+      .locator(".report-primary > div")
+      .filter({ hasText: "Arus kas bersih" }),
   ).toContainText("+Rp300.000");
+  const recent = page.getByRole("region", { name: "Transaksi terbaru" });
+  await expect(recent).toContainText("+Rp500.000");
+  await expect(recent).toContainText("-Rp200.000");
 
   await fillCash(page, "expense", "100000", "Koreksi sintetis", "Belanja");
   await page.getByRole("button", { name: "Simpan transaksi" }).click();
