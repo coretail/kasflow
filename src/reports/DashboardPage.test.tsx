@@ -270,6 +270,68 @@ it("uses the report today cutoff for obligations and the next bill", () => {
   expect(nextBill).not.toHaveTextContent("5 Januari 2027");
 });
 
+it("labels yearly chart rows by month and year and keeps full dates for monthly rows", () => {
+  state = { status: "ready", profile: reportProfile() };
+  show();
+
+  fireEvent.click(screen.getByRole("button", { name: "Tahunan" }));
+  const report = screen.getByRole("region", { name: "Laporan" });
+  expect(report).toHaveTextContent("2026");
+  fireEvent.click(screen.getByRole("button", { name: "Lihat tabel" }));
+
+  const yearlyTable = screen.getByRole("table");
+  expect(
+    within(yearlyTable).getByRole("columnheader", { name: "Bulan" }),
+  ).toBeInTheDocument();
+  expect(yearlyTable).toHaveTextContent("Januari 2026");
+  expect(yearlyTable).toHaveTextContent("Desember 2026");
+  expect(
+    within(yearlyTable).queryByText("1 Desember 2026"),
+  ).not.toBeInTheDocument();
+  expect(within(yearlyTable).getAllByRole("row")).toHaveLength(13);
+
+  fireEvent.click(screen.getByRole("button", { name: "Bulanan" }));
+  if (!screen.queryByRole("table")) {
+    fireEvent.click(screen.getByRole("button", { name: "Lihat tabel" }));
+  }
+  const monthlyTable = screen.getByRole("table");
+  expect(
+    within(monthlyTable).getByRole("columnheader", { name: "Tanggal" }),
+  ).toBeInTheDocument();
+  expect(monthlyTable).toHaveTextContent("1 Desember 2026");
+  expect(monthlyTable).toHaveTextContent("31 Desember 2026");
+});
+
+it("restores following after navigating back to the current period and keeps intentional periods fixed", () => {
+  today = "2026-12-31";
+  state = { status: "ready", profile: reportProfile({}, today) };
+  const view = show();
+  const report = () => screen.getByRole("region", { name: "Laporan" });
+  expect(report()).toHaveTextContent("Desember 2026");
+
+  fireEvent.click(screen.getByRole("button", { name: "Sebelumnya" }));
+  expect(report()).toHaveTextContent("November 2026");
+
+  today = "2027-01-01";
+  view.rerender(ui());
+  expect(report()).toHaveTextContent("November 2026");
+
+  fireEvent.click(screen.getByRole("button", { name: "Berikutnya" }));
+  expect(report()).toHaveTextContent("Desember 2026");
+  fireEvent.click(screen.getByRole("button", { name: "Berikutnya" }));
+  expect(report()).toHaveTextContent("Januari 2027");
+
+  today = "2027-02-01";
+  view.rerender(ui());
+  expect(report()).toHaveTextContent("Februari 2027");
+
+  fireEvent.click(screen.getByRole("button", { name: "Berikutnya" }));
+  expect(report()).toHaveTextContent("Maret 2027");
+  today = "2027-04-01";
+  view.rerender(ui());
+  expect(report()).toHaveTextContent("Maret 2027");
+});
+
 it("does not show fake zeros while loading and offers a retry after an error", () => {
   state = { status: "loading" };
   const view = show();

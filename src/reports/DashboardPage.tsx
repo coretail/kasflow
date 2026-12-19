@@ -40,8 +40,9 @@ import PageTitle from "../PageTitle";
 import { usePreferences } from "../preferences/preferences";
 import { useJakartaToday } from "../useJakartaToday";
 import {
+  bucketFullLabel,
   bucketTickLabel,
-  chartAxisRupiah,
+  chartAxisFormatter,
   percentText,
   periodKindLabels,
   periodLabel,
@@ -393,16 +394,18 @@ function Metric({
 function CashFlowTooltip({
   active,
   payload,
+  period,
 }: {
   active?: boolean;
   payload?: readonly { payload?: ReportBucket }[];
+  period: ReportPeriod;
 }) {
   const row = active ? payload?.[0]?.payload : undefined;
   if (!row) return null;
   return (
     <div className="report-chart-tooltip" role="status" aria-live="assertive">
       <strong>
-        <time dateTime={row.date}>{historyDate(row.date)}</time>
+        <time dateTime={row.date}>{bucketFullLabel(period, row.date)}</time>
       </strong>
       <p>
         Uang masuk <Nominal value={row.inflow} />
@@ -428,6 +431,21 @@ function CashFlowChart({
   const chartTitleId = useId();
   const tableId = useId();
   const [showTable, setShowTable] = useState(false);
+  const axisMax = useMemo(
+    () =>
+      buckets.reduce(
+        (maximum, row) => Math.max(maximum, row.inflow, row.outflow),
+        0,
+      ),
+    [buckets],
+  );
+  const axisTick = useMemo(() => chartAxisFormatter(axisMax), [axisMax]);
+  const chartTitle = `Grafik uang masuk dan keluar ${periodLabel(period)}`;
+  const chartDesc =
+    period.kind === "yearly"
+      ? `Batang berpasangan untuk uang masuk dan uang keluar per bulan pada ${periodLabel(period)}. Setiap agregat berlabel nama bulan dan tahun. Gunakan panah kiri dan kanan pada grafik atau buka tabel untuk membaca semua nilai.`
+      : `Batang berpasangan untuk uang masuk dan uang keluar per tanggal pada ${periodLabel(period)}. Gunakan panah kiri dan kanan pada grafik atau buka tabel untuk membaca semua nilai.`;
+  const periodColumn = period.kind === "yearly" ? "Bulan" : "Tanggal";
 
   if (hideAmounts) {
     return <p>Grafik dan tabel laporan disembunyikan dalam mode privat.</p>;
@@ -451,7 +469,8 @@ function CashFlowChart({
         <ResponsiveContainer width="100%" height={260}>
           <BarChart
             data={buckets as ReportBucket[]}
-            desc="Batang berpasangan untuk uang masuk dan uang keluar per tanggal. Gunakan panah kiri dan kanan pada grafik atau buka tabel untuk membaca semua nilai."
+            title={chartTitle}
+            desc={chartDesc}
             margin={{ top: 8, right: 8, bottom: 0, left: 0 }}
             barGap={2}
             barCategoryGap="20%"
@@ -472,13 +491,13 @@ function CashFlowChart({
             <YAxis
               domain={[0, "auto"]}
               allowDecimals={false}
-              tickFormatter={chartAxisRupiah}
+              tickFormatter={axisTick}
               width={72}
               stroke="var(--muted)"
               tick={{ fill: "var(--muted)", fontSize: 12 }}
             />
             <Tooltip
-              content={<CashFlowTooltip />}
+              content={<CashFlowTooltip period={period} />}
               cursor={{ fill: "var(--selected)" }}
             />
             <Legend wrapperStyle={{ fontSize: 14 }} />
@@ -512,7 +531,7 @@ function CashFlowChart({
             </caption>
             <thead>
               <tr>
-                <th scope="col">Tanggal</th>
+                <th scope="col">{periodColumn}</th>
                 <th scope="col">Uang masuk</th>
                 <th scope="col">Uang keluar</th>
                 <th scope="col">Arus kas bersih</th>
@@ -522,7 +541,9 @@ function CashFlowChart({
               {buckets.map((row) => (
                 <tr key={row.date}>
                   <th scope="row">
-                    <time dateTime={row.date}>{historyDate(row.date)}</time>
+                    <time dateTime={row.date}>
+                      {bucketFullLabel(period, row.date)}
+                    </time>
                   </th>
                   <td>
                     <Nominal value={row.inflow} />
@@ -716,10 +737,12 @@ export default function Dashboard() {
   }
 
   function move(direction: -1 | 1) {
+    const next = moveReportPeriod(activeView.period, direction);
+    const current = reportPeriod(activeView.kind, today);
     setView({
       ...activeView,
-      period: moveReportPeriod(activeView.period, direction),
-      following: false,
+      period: next,
+      following: next.start === current.start && next.end === current.end,
     });
   }
 
