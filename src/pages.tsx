@@ -160,23 +160,28 @@ export function HomePage() {
           </h2>
           {state.status === "loading" ? (
             <p>Memuat emas…</p>
-          ) : state.status === "error" ||
-            gold === null ||
-            valuation === null ? (
+          ) : state.status === "error" || gold === null ? (
             <p>Saldo emas belum dapat ditampilkan.</p>
-          ) : gold && valuation ? (
+          ) : gold ? (
             <>
               <p>
                 Total berat <GoldWeight units={gold.total} />
               </p>
-              {valuation.totalEstimate !== null && (
-                <p>
-                  Estimasi buyback <Nominal value={valuation.totalEstimate} />
-                </p>
+              {valuation ? (
+                <>
+                  {valuation.totalEstimate !== null && (
+                    <p>
+                      Estimasi buyback{" "}
+                      <Nominal value={valuation.totalEstimate} />
+                    </p>
+                  )}
+                  {valuation.totalEstimate === null &&
+                    valuation.heldBrandCount > 0 && <p>Belum ada harga.</p>}
+                  <GoldEstimateNote valuation={valuation} today={today} />
+                </>
+              ) : (
+                <p>Valuasi emas belum dapat dihitung.</p>
               )}
-              {valuation.totalEstimate === null &&
-                valuation.heldBrandCount > 0 && <p>Belum ada harga.</p>}
-              <GoldEstimateNote valuation={valuation} today={today} />
             </>
           ) : (
             <p>Mulai mencatat untuk melihat emas.</p>

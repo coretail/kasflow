@@ -332,6 +332,69 @@ it("handles AC23 unknown history, a fresh basis, and a known zero basis", () => 
   expect(partialUnknown.totalPotential).toBeNull();
 });
 
+it("keeps valid estimates when a brand or aggregate average cost overflows", () => {
+  const costs = goldCostBasis(
+    [
+      {
+        brand: "ANTAM",
+        weightUnits: 1,
+        openingCost: 1_000_000_000_000,
+      },
+      { brand: "UBS", weightUnits: 10_000, openingCost: 2_000_000 },
+    ],
+    [],
+  );
+  const valued = goldValuation(
+    costs,
+    references([point("UBS", 2_100_000)]),
+    today,
+  );
+  expect(valued.byBrand.get("ANTAM")).toMatchObject({
+    weightUnits: 1,
+    costBasis: 1_000_000_000_000,
+    averageCostPerGram: null,
+    averageCostUnavailable: true,
+    estimate: null,
+  });
+  expect(valued.byBrand.get("UBS")).toMatchObject({
+    weightUnits: 10_000,
+    averageCostPerGram: 2_000_000,
+    averageCostUnavailable: false,
+    estimate: 2_100_000,
+    potential: 100_000,
+    potentialPercent: 5,
+  });
+  expect(valued.totalWeightUnits).toBe(10_001);
+  expect(valued.totalAverageCostPerGram).not.toBeNull();
+  expect(valued.totalAverageCostUnavailable).toBe(false);
+  expect(valued.totalPotential).toBeNull();
+
+  const aggregate = goldValuation(
+    goldCostBasis(
+      [
+        {
+          brand: "ANTAM",
+          weightUnits: 1,
+          openingCost: 1_000_000_000_000,
+        },
+        {
+          brand: "UBS",
+          weightUnits: 1,
+          openingCost: 1_000_000_000_000,
+        },
+      ],
+      [],
+    ),
+    references([point("ANTAM", 2_100_000), point("UBS", 2_100_000)]),
+    today,
+  );
+  expect(aggregate.totalWeightUnits).toBe(2);
+  expect(aggregate.totalAverageCostPerGram).toBeNull();
+  expect(aggregate.totalAverageCostUnavailable).toBe(true);
+  expect(aggregate.byBrand.get("ANTAM")?.estimate).toBe(210);
+  expect(aggregate.byBrand.get("UBS")?.estimate).toBe(210);
+});
+
 it("rounds each brand once to Rupiah and guards total overflow", () => {
   const costs = goldCostBasis(
     [

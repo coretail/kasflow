@@ -19,6 +19,7 @@ export interface GoldBrandValuation {
   weightUnits: number;
   costBasis: number | null;
   averageCostPerGram: number | null;
+  averageCostUnavailable: boolean;
   estimate: number | null;
   estimateUnavailable: boolean;
   potential: number | null;
@@ -35,6 +36,7 @@ export interface GoldValuation {
   totalEstimate: number | null;
   totalCostBasis: number | null;
   totalAverageCostPerGram: number | null;
+  totalAverageCostUnavailable: boolean;
   totalPotential: number | null;
   totalPotentialPercent: number | null;
   totalRealizedGain: number | null;
@@ -110,6 +112,7 @@ export function goldValuation(
       weightUnits: cost.weightUnits,
       costBasis: cost.costBasis,
       averageCostPerGram: cost.averageCostPerGram,
+      averageCostUnavailable: cost.averageCostUnavailable,
       estimate,
       estimateUnavailable,
       potential,
@@ -167,15 +170,25 @@ export function goldValuation(
     priced.length === heldBrandCount
       ? subtractRupiah(totalEstimate, costs.totalCostBasis)
       : null;
+  let totalAverageCostPerGram: number | null = null;
+  let totalAverageCostUnavailable = false;
+  if (costs.totalCostBasis !== null) {
+    try {
+      totalAverageCostPerGram = goldAverageCostPerGram(
+        costs.totalCostBasis,
+        costs.totalWeightUnits,
+      );
+    } catch {
+      totalAverageCostUnavailable = true;
+    }
+  }
   return {
     byBrand,
     totalWeightUnits: costs.totalWeightUnits,
     totalEstimate,
     totalCostBasis: costs.totalCostBasis,
-    totalAverageCostPerGram:
-      costs.totalCostBasis === null
-        ? null
-        : goldAverageCostPerGram(costs.totalCostBasis, costs.totalWeightUnits),
+    totalAverageCostPerGram,
+    totalAverageCostUnavailable,
     totalPotential,
     totalPotentialPercent:
       totalPotential !== null && costs.totalCostBasis !== null

@@ -155,6 +155,63 @@ it("shows the same AC19 estimate on Beranda as the gold detail", () => {
   ).toBeInTheDocument();
 });
 
+it("keeps grams and valid estimates on Beranda when one average cost overflows", () => {
+  state = {
+    status: "ready",
+    profile: profile(
+      [],
+      [
+        {
+          id: "a",
+          createdAt: "2026-12-01T03:00:00.000Z",
+          updatedAt: "2026-12-01T03:00:00.000Z",
+          revision: 1,
+          brand: "ANTAM",
+          weightUnits: 1,
+          openingCost: 1_000_000_000_000,
+        },
+        {
+          id: "u",
+          createdAt: "2026-12-01T03:00:00.000Z",
+          updatedAt: "2026-12-01T03:00:00.000Z",
+          revision: 1,
+          brand: "UBS",
+          weightUnits: 10_000,
+          openingCost: 2_000_000,
+        },
+      ],
+    ),
+  };
+  goldPriceState = {
+    status: "ready",
+    snapshot: { points: [point("UBS", 2_100_000)], generatedAt: null },
+  };
+  const home = showHome();
+  expect(screen.getAllByText("1,0001 g").length).toBeGreaterThan(0);
+  expect(screen.getAllByText("Rp2.100.000").length).toBeGreaterThan(0);
+  expect(screen.getByText(/Estimasi parsial/)).toBeInTheDocument();
+  expect(screen.getByText(/1 dari 2 merek/)).toBeInTheDocument();
+  expect(
+    screen.queryByText("Saldo emas belum dapat ditampilkan"),
+  ).not.toBeInTheDocument();
+  home.unmount();
+});
+
+it("keeps grams on Beranda when the valuation cannot be computed", () => {
+  state = {
+    status: "ready",
+    profile: profile([buy("b", "ANTAM", 10_000, 0)]),
+  };
+  showHome();
+  expect(screen.getAllByText("1,0000 g").length).toBeGreaterThan(0);
+  expect(
+    screen.getByText("Valuasi emas belum dapat dihitung."),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByText("Saldo emas belum dapat ditampilkan"),
+  ).not.toBeInTheDocument();
+});
+
 it("labels partial coverage on Beranda and masks the estimate in privacy mode", () => {
   state = {
     status: "ready",

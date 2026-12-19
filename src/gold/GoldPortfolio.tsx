@@ -168,7 +168,11 @@ export function GoldValuationSummary({
           <dt>Rata-rata beli</dt>
           <dd>
             {valuation.totalAverageCostPerGram === null ? (
-              <span>Belum diketahui</span>
+              <span>
+                {valuation.totalAverageCostUnavailable
+                  ? "Tidak tersedia"
+                  : "Belum diketahui"}
+              </span>
             ) : (
               <>
                 <Nominal value={valuation.totalAverageCostPerGram} />
@@ -249,7 +253,13 @@ function brandDetail(row: GoldBrandValuation) {
           <dt>Rata-rata beli</dt>
           <dd>
             {row.averageCostPerGram === null ? (
-              <span>{hasWeight ? "Belum diketahui" : "Tidak ada saldo"}</span>
+              <span>
+                {!hasWeight
+                  ? "Tidak ada saldo"
+                  : row.averageCostUnavailable
+                    ? "Tidak tersedia"
+                    : "Belum diketahui"}
+              </span>
             ) : (
               <>
                 <Nominal value={row.averageCostPerGram} />

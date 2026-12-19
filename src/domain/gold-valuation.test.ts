@@ -65,6 +65,7 @@ it("reconciles the AC19 weighted cost and AC20 realized gain per brand", () => {
     weightUnits: 50_000,
     costBasis: 9_000_000,
     averageCostPerGram: 1_800_000,
+    averageCostUnavailable: false,
     realizedGain: 0,
   });
   expect(before.totalCostBasis).toBe(9_000_000);
@@ -135,6 +136,7 @@ it("keeps unknown opening costs unknown until the stock is sold out", () => {
     weightUnits: 0,
     costBasis: 0,
     averageCostPerGram: null,
+    averageCostUnavailable: false,
     realizedGain: null,
   });
 
@@ -181,6 +183,7 @@ it("distinguishes a known zero basis from an unknown basis", () => {
     weightUnits: 10_000,
     costBasis: 0,
     averageCostPerGram: 0,
+    averageCostUnavailable: false,
     realizedGain: 250_000,
   });
 });
@@ -207,6 +210,34 @@ it("aggregates brands and hides incomplete portfolio totals", () => {
   );
   expect(partial.totalCostBasis).toBeNull();
   expect(partial.totalRealizedGain).toBe(0);
+});
+
+it("isolates an overflowed average cost per brand", () => {
+  const result = goldCostBasis(
+    [
+      {
+        brand: "ANTAM",
+        weightUnits: 1,
+        openingCost: 1_000_000_000_000,
+      },
+      { brand: "UBS", weightUnits: 10_000, openingCost: 2_000_000 },
+    ],
+    [],
+  );
+  expect(result.byBrand.get("ANTAM")).toMatchObject({
+    weightUnits: 1,
+    costBasis: 1_000_000_000_000,
+    averageCostPerGram: null,
+    averageCostUnavailable: true,
+    realizedGain: 0,
+  });
+  expect(result.byBrand.get("UBS")).toMatchObject({
+    weightUnits: 10_000,
+    averageCostPerGram: 2_000_000,
+    averageCostUnavailable: false,
+  });
+  expect(result.totalWeightUnits).toBe(10_001);
+  expect(result.totalCostBasis).toBe(1_000_002_000_000);
 });
 
 it("uses ledger order and rejects duplicates and historical deficits", () => {

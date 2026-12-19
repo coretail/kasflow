@@ -446,6 +446,46 @@ it("keeps grams, history and manual prices when one brand estimate is unavailabl
   ).not.toBeInTheDocument();
 });
 
+it("keeps valid brands when one average cost overflows", () => {
+  state = {
+    status: "ready",
+    profile: profileWith(
+      [],
+      [
+        {
+          id: "a",
+          createdAt: "2026-12-01T03:00:00.000Z",
+          updatedAt: "2026-12-01T03:00:00.000Z",
+          revision: 1,
+          brand: "ANTAM",
+          weightUnits: 1,
+          openingCost: 1_000_000_000_000,
+        },
+        {
+          id: "u",
+          createdAt: "2026-12-01T03:00:00.000Z",
+          updatedAt: "2026-12-01T03:00:00.000Z",
+          revision: 1,
+          brand: "UBS",
+          weightUnits: 10_000,
+          openingCost: 2_000_000,
+        },
+      ],
+    ),
+  };
+  goldPriceState = readyPrices([pricePoint("UBS", 2_100_000)]);
+  show();
+  expect(screen.getAllByText("1,0001 g").length).toBeGreaterThan(0);
+  expect(screen.getAllByText("Rp2.100.000").length).toBeGreaterThan(0);
+  expect(screen.getByText("+Rp100.000")).toBeInTheDocument();
+  expect(screen.getByText("(5,00%)")).toBeInTheDocument();
+  expect(screen.getAllByText("Tidak tersedia").length).toBeGreaterThan(0);
+  expect(screen.getByText("Belum tercakup: ANTAM.")).toBeInTheDocument();
+  expect(
+    screen.queryByText("Saldo emas belum dapat dihitung"),
+  ).not.toBeInTheDocument();
+});
+
 it("keeps holdings and actions when the valuation itself cannot be computed", () => {
   state = {
     status: "ready",

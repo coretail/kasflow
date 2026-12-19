@@ -23,6 +23,7 @@ export interface GoldBrandCost {
   weightUnits: number;
   costBasis: number | null;
   averageCostPerGram: number | null;
+  averageCostUnavailable: boolean;
   realizedGain: number | null;
 }
 
@@ -164,14 +165,21 @@ export function goldCostBasis(
     else totalBasis += state.basis;
     if (state.realizedUnknown) realizedUnknown = true;
     totalRealized += state.realized;
+    let averageCostPerGram: number | null = null;
+    let averageCostUnavailable = false;
+    if (state.basis !== null) {
+      try {
+        averageCostPerGram = averageFromBigInt(state.basis, state.units);
+      } catch {
+        averageCostUnavailable = true;
+      }
+    }
     byBrand.set(brand, {
       brand,
       weightUnits: Number(state.units),
       costBasis: state.basis === null ? null : rupiahFromBigInt(state.basis),
-      averageCostPerGram:
-        state.basis === null
-          ? null
-          : averageFromBigInt(state.basis, state.units),
+      averageCostPerGram,
+      averageCostUnavailable,
       realizedGain: state.realizedUnknown
         ? null
         : rupiahFromBigInt(state.realized),
