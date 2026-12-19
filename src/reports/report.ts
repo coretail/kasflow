@@ -16,7 +16,10 @@ import {
   summarizeBills,
 } from "../domain/installments";
 import { rupiahFromBigInt } from "../domain/money";
-import { summarizeLiability } from "../liabilities/liabilities";
+import {
+  allocatePaymentsFromLedger,
+  liabilityLedger,
+} from "../liabilities/liabilities";
 
 export interface ReportCashFlow {
   income: number;
@@ -159,6 +162,44 @@ function reportCategories(
   }));
 }
 
+function transactionsThrough(
+  transactions: Profile["transactions"],
+  today: string,
+): Profile["transactions"] {
+  return transactions.filter((transaction) => {
+    assertCalendarDate(transaction.date);
+    return transaction.date <= today;
+  });
+}
+
+function reportLiabilityBills(
+  profile: Profile,
+  period: ReportPeriod,
+  today: string,
+) {
+  const ledger = liabilityLedger(
+    profile.installments,
+    profile.payments,
+    profile.transactions,
+  );
+  const rows: { dueDate: string | null; amount: number; remaining: number }[] =
+    [];
+  for (const liability of profile.liabilities) {
+    if (liability.recordedDate > today) continue;
+    const result = allocatePaymentsFromLedger(liability, ledger, {
+      asOf: today,
+    });
+    for (const item of result.perInstallment) {
+      rows.push({
+        dueDate: item.row.dueDate,
+        amount: item.row.amount,
+        remaining: item.remaining,
+      });
+    }
+  }
+  return summarizeBills(rows, period);
+}
+
 export function reportSummary(
   profile: Profile,
   period: ReportPeriod,
@@ -173,36 +214,25 @@ export function reportSummary(
   const balance = attempt(
     () => actualBalances(profile.accounts, profile.transactions, today).total,
   );
-  const liability = attempt(() => {
-    const summaries = profile.liabilities.map((row) =>
-      summarizeLiability(
-        row,
-        profile.installments,
-        profile.payments,
-        profile.transactions,
-      ),
-    );
-    return summarizeBills(
-      summaries.flatMap((summary) =>
-        summary.result.perInstallment.map((item) => ({
-          dueDate: item.row.dueDate,
-          amount: item.row.amount,
-          remaining: item.remaining,
-        })),
-      ),
-      period,
-    );
-  });
+  const liability = attempt(() => reportLiabilityBills(profile, period, today));
   const actual = balance.value;
   const dues = liability.value;
   const after =
     actual !== null && dues !== null
       ? attempt(() => balanceAfterLiabilities(actual, dues.outstanding))
       : { value: null, overflow: false };
-  const flow = attempt(() => periodCashFlow(profile.transactions, period));
-  const buckets = attempt(() => cashFlowBuckets(profile.transactions, period));
+  const flow = attempt(() =>
+    periodCashFlow(transactionsThrough(profile.transactions, today), period),
+  );
+  const buckets = attempt(() =>
+    cashFlowBuckets(transactionsThrough(profile.transactions, today), period),
+  );
   const categories = attempt(() =>
-    reportCategories(profile.transactions, profile.categories, period),
+    reportCategories(
+      transactionsThrough(profile.transactions, today),
+      profile.categories,
+      period,
+    ),
   );
 
   return {

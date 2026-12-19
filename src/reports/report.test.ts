@@ -127,6 +127,59 @@ describe("report selectors", () => {
     });
   });
 
+  it("applies the today cutoff to cash, bills, and active obligations", () => {
+    const today = "2026-12-04";
+    const profile = reportProfile({}, today);
+    const december = reportPeriod("monthly", today);
+    const result = reportSummary(profile, december, today);
+
+    expect(result.today).toEqual({
+      date: "2026-12-04",
+      actualBalance: 6_500_000,
+      activeObligations: 1_200_000,
+      balanceAfterObligations: 5_300_000,
+    });
+    expect(result.period.cashFlow).toEqual({
+      income: 5_000_000,
+      expense: 500_000,
+      transferFees: 0,
+      financingIn: 0,
+      financingOut: 0,
+      investmentIn: 0,
+      investmentOut: 0,
+      inflow: 5_000_000,
+      outflow: 500_000,
+      net: 4_500_000,
+    });
+    expect(result.period.bills).toEqual({
+      scheduled: 400_000,
+      remaining: 400_000,
+    });
+    expect(result.period.categories).toEqual([
+      {
+        categoryId: reportIds.foodCategory,
+        name: "Makanan & minuman",
+        archived: false,
+        amount: 500_000,
+        percent: 100,
+      },
+    ]);
+    expect(buckets(result).every((row) => row.financingOut === 0)).toBe(true);
+    expectBucketTotals(result);
+
+    const january = reportSummary(
+      profile,
+      moveReportPeriod(december, 1),
+      today,
+    );
+    expect(january.today).toEqual(result.today);
+    expect(january.period.cashFlow).toMatchObject({ net: 0 });
+    expect(january.period.bills).toEqual({
+      scheduled: 400_000,
+      remaining: 400_000,
+    });
+  });
+
   it("AC09 pays a January bill in December without changing the actual balance", () => {
     const account = "00000000-0000-4000-8000-000000000501";
     const liability = "00000000-0000-4000-8000-000000000502";

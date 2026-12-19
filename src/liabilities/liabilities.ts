@@ -488,17 +488,45 @@ export interface AllocationResult {
   nextUnpaid?: InstallmentRow;
 }
 
-/** Repayment rows linked to one contract, in allocation order. */
-export function paymentsForLiability(
-  liabilityId: string,
+export interface LiabilityLedger {
+  installmentsByLiability: ReadonlyMap<string, InstallmentRow[]>;
+  paymentsByLiability: ReadonlyMap<string, PaymentRow[]>;
+  transactionsById: ReadonlyMap<string, Transaction>;
+}
+
+export function liabilityLedger(
+  installments: readonly InstallmentRow[],
   payments: readonly PaymentRow[],
   transactions: readonly Transaction[],
+): LiabilityLedger {
+  const installmentsByLiability = new Map<string, InstallmentRow[]>();
+  for (const row of installments) {
+    const list = installmentsByLiability.get(row.liabilityId);
+    if (list) list.push(row);
+    else installmentsByLiability.set(row.liabilityId, [row]);
+  }
+  const paymentsByLiability = new Map<string, PaymentRow[]>();
+  for (const row of payments) {
+    const list = paymentsByLiability.get(row.liabilityId);
+    if (list) list.push(row);
+    else paymentsByLiability.set(row.liabilityId, [row]);
+  }
+  return {
+    installmentsByLiability,
+    paymentsByLiability,
+    transactionsById: new Map(transactions.map((row) => [row.id, row])),
+  };
+}
+
+function paymentDetailsFor(
+  liabilityId: string,
+  payments: readonly PaymentRow[],
+  transactionsById: ReadonlyMap<string, Transaction>,
 ): PaymentDetail[] {
-  const byId = new Map(transactions.map((row) => [row.id, row]));
   const details: Array<Omit<PaymentDetail, "allocations">> = [];
   for (const payment of payments) {
     if (payment.liabilityId !== liabilityId) continue;
-    const transaction = byId.get(payment.transactionId);
+    const transaction = transactionsById.get(payment.transactionId);
     if (
       !transaction ||
       transaction.kind !== "repayment" ||
@@ -521,6 +549,19 @@ export function paymentsForLiability(
         a.transaction.id.localeCompare(b.transaction.id),
     )
     .map((detail) => ({ ...detail, allocations: [] }));
+}
+
+/** Repayment rows linked to one contract, in allocation order. */
+export function paymentsForLiability(
+  liabilityId: string,
+  payments: readonly PaymentRow[],
+  transactions: readonly Transaction[],
+): PaymentDetail[] {
+  return paymentDetailsFor(
+    liabilityId,
+    payments,
+    new Map(transactions.map((row) => [row.id, row])),
+  );
 }
 
 export function paidForLiability(
@@ -554,22 +595,11 @@ export function allocateInstallments(
     });
 }
 
-/**
- * Pure allocation engine. Payments are applied oldest-first (by date,
- * createdAt, then ID) to the oldest unsettled installment; a payment may
- * span several installments. Nothing is persisted: every figure is derived
- * from the contract, its schedule, and the repayment rows.
- */
-export function allocatePayments(
+function allocatePaymentsFromDetails(
   liability: Liability,
-  installments: readonly InstallmentRow[],
-  payments: readonly PaymentRow[],
-  transactions: readonly Transaction[],
+  own: InstallmentRow[],
+  details: PaymentDetail[],
 ): AllocationResult {
-  const own = installments
-    .filter((row) => row.liabilityId === liability.id)
-    .toSorted((a, b) => a.sequence - b.sequence);
-  const details = paymentsForLiability(liability.id, payments, transactions);
   const paidByInstallment = new Map<string, number>();
   const capacity = new Map(own.map((row) => [row.id, row.amount]));
   let paidTotal = 0n;
@@ -624,6 +654,42 @@ export function allocatePayments(
     payments: details,
     nextUnpaid: perInstallment.find((item) => item.remaining > 0)?.row,
   };
+}
+
+/**
+ * Pure allocation engine. Payments are applied oldest-first (by date,
+ * createdAt, then ID) to the oldest unsettled installment; a payment may
+ * span several installments. Nothing is persisted: every figure is derived
+ * from the contract, its schedule, and the repayment rows.
+ */
+export function allocatePayments(
+  liability: Liability,
+  installments: readonly InstallmentRow[],
+  payments: readonly PaymentRow[],
+  transactions: readonly Transaction[],
+): AllocationResult {
+  return allocatePaymentsFromLedger(
+    liability,
+    liabilityLedger(installments, payments, transactions),
+  );
+}
+
+export function allocatePaymentsFromLedger(
+  liability: Liability,
+  ledger: LiabilityLedger,
+  options: { asOf?: string } = {},
+): AllocationResult {
+  const { asOf } = options;
+  if (asOf !== undefined) assertCalendarDate(asOf);
+  const own = (ledger.installmentsByLiability.get(liability.id) ?? []).toSorted(
+    (a, b) => a.sequence - b.sequence,
+  );
+  const details = paymentDetailsFor(
+    liability.id,
+    ledger.paymentsByLiability.get(liability.id) ?? [],
+    ledger.transactionsById,
+  ).filter((detail) => asOf === undefined || detail.transaction.date <= asOf);
+  return allocatePaymentsFromDetails(liability, own, details);
 }
 
 export interface LiabilitySummary {

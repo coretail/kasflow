@@ -11,6 +11,8 @@ Status: PR-17 diimplementasikan pada branch `feat/report-selectors`. UI Beranda,
 - Saldo awal dan pokok transfer tidak masuk arus gabungan. Biaya transfer masuk `expense` dan `transferFees` satu kali, lalu dikelompokkan ke kategori sistem Biaya admin. Pinjaman cair dan pembayaran kewajiban masuk pembiayaan sesuai tanggal kas; pencatatan utang lama/PayLater tanpa arus kas tidak menambah pembiayaan. Beli/jual emas masuk investasi; saldo awal, harga manual, dan valuasi emas tidak memengaruhi kas.
 - Kategori belanja tunai dan biaya transfer digabung per kategori, termasuk kategori yang sudah diarsipkan. Urutan menurun, persentase dua desimal dihitung dengan BigInt, dan total kategori sama dengan `expense`.
 - Tagihan periode menjumlah jadwal berdasarkan tanggal jatuh tempo, termasuk cicilan yang sudah lunas. Sisa periode memakai alokasi pembayaran yang tersedia. Utang tanpa tempo tetap masuk kewajiban aktif, tetapi tidak masuk tagihan periode.
+- Semua angka memakai cutoff `today`: transaksi dan pembayaran setelah hari ini diabaikan pada saldo, arus kas, buckets, kategori, dan alokasi kewajiban. Jadwal tagihan mendatang dari kewajiban yang sudah tercatat tetap tampil pada periode mendatang.
+- Agregasi kewajiban membangun indeks `liabilityId`/`transactionId` satu kali lalu memakai mesin alokasi domain yang sama, sehingga setiap kewajiban tidak memindai ulang seluruh transaksi, pembayaran, dan cicilan.
 - Overflow per bagian diisolasi: nilai yang gagal menjadi `null` dan ditandai pada `overflow`, sedangkan angka lain yang valid tetap tersedia. Aritmetika uang memakai BigInt sampai nilai akhir berada dalam batas aman.
 
 ## Kontrak hasil
@@ -41,12 +43,27 @@ reportSummary(profile, period, today) => {
 ## Fixture dan bukti pengujian
 
 - `src/reports/fixtures/report-profile.ts` menyediakan profil rekonsiliasi sintetis (Rp2.000.000 awal, gaji Rp5.000.000, belanja Rp500.000, PayLater Rp1.200.000, pembayaran Rp400.000), helper transaksi/kewajiban, dan `reportProfile()` yang dapat dipakai ulang PR-18.
+- `src/reports/fixtures/report-scale.ts` menyediakan profil sintetis 10.000 transaksi dan 1.000 kewajiban untuk regression test serta benchmark.
 - `src/reports/report.test.ts` memeriksa:
   - rekonsiliasi spec: saldo aktual Rp6.100.000, kewajiban Rp800.000, saldo setelah kewajiban Rp5.300.000, arus bersih +Rp4.100.000;
+  - cutoff `today` 2026-12-04 dengan pembayaran Rp400.000 tertanggal 2026-12-05: saldo aktual Rp6.500.000, kewajiban aktif Rp1.200.000, saldo setelah kewajiban Rp5.300.000, sisa tagihan Desember Rp400.000;
   - AC09: pembayaran Rp400.000 pada Desember 2026 untuk jadwal Januari 2027; pembiayaan keluar Desember, jadwal Januari Rp400.000, sisa Rp0, dan saldo aktual tetap saat periode berpindah;
   - titik harian/bulanan, Februari kabisat, minggu lintas tahun, periode kosong/mendatang, pembayaran sebagian dan koreksinya;
   - biaya transfer tepat sekali, kategori arsip, jual/beli emas, serta utang lama/PayLater tanpa arus baru;
   - isolasi overflow dan rekonsiliasi seluruh riwayat dengan saldo per rekening.
+- `src/reports/report.scale.test.ts` memastikan agregasi 10.000 transaksi dan 1.000 kewajiban menghasilkan angka yang sama dan selesai di bawah 1 detik.
+- `scripts/report-benchmark.ts` mengukur 30 pengulangan setelah 3 pemanasan; jalankan dengan `npx jiti scripts/report-benchmark.ts`.
+
+## Benchmark agregasi kewajiban
+
+Lingkungan: Windows, Node 24, profil sintetis 10.000 transaksi dan 1.000 kewajiban, 30 pengulangan setelah 3 pemanasan.
+
+| Tahap | Median | p95 | Maksimum |
+| --- | ---: | ---: | ---: |
+| Sebelum indeks | 1.648,98 ms | 1.985,50 ms | 1.989,95 ms |
+| Setelah indeks | 254,11 ms | 295,91 ms | 424,40 ms |
+
+Target spec p95 ganti periode ≤1 detik terpenuhi. Benchmark ini dijalankan di desktop, bukan verifikasi perangkat Android.
 
 ## Bukti yang masih tertunda
 
