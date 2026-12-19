@@ -4,7 +4,7 @@ KasFlow is a local-first personal finance app. The product and interface require
 
 ## Project status
 
-Phases 0, 1, 2, 3A, and 3B are merged to `main`.
+Phases 0, 1, 2, 3A, and 3B are merged to `main`. Phase 4 report selectors are implemented on `feat/report-selectors` and await review.
 
 Available today:
 
@@ -13,8 +13,9 @@ Available today:
 - Phase 2: local profile onboarding, account setup, correction and archival, built-in categories, income and expense entry, transfers with fees, and searchable transaction history with filters.
 - Phase 3A: debts and PayLater with installment schedules, partial and full payments with oldest-first allocation, payment edit and deletion, settled/open bill tabs, due-date priorities and warnings, and history integration for liability events.
 - Phase 3B: local gold ledger with opening balances, purchases, sales, and corrections; automatic public price cache and manual references; portfolio cost basis and valuation; and a 30-day accessible price chart with privacy-mode masking.
+- Phase 4 (PR-17): pure report selectors for weekly, monthly, and yearly cash-flow points, financing and gold investment details, period bills, current remaining, and spending categories.
 
-Phase 3B evidence and the remaining real-source, real-device, and restore checks are tracked in [docs/gold-valuation.md](docs/gold-valuation.md).
+Phase 3B evidence and the remaining real-source, real-device, and restore checks are tracked in [docs/gold-valuation.md](docs/gold-valuation.md). Report selector rules, reconciliation evidence, and pending dashboard work are tracked in [docs/reports.md](docs/reports.md).
 
 ## Development
 

@@ -1,0 +1,78 @@
+# Selector laporan dan gerbang Fase 4
+
+Status: PR-17 diimplementasikan pada branch `feat/report-selectors`. UI Beranda, grafik Recharts, dan tabel aksesibel dikerjakan di PR-18.
+
+## Implementasi
+
+- `src/reports/report.ts` mengekspor `reportSummary(profile, period, today)` sebagai selector murni. Masukan berupa snapshot profil, periode terpilih, dan tanggal hari ini; tidak ada penulisan Dexie, perubahan skema, atau pemanggilan jam perangkat.
+- Hasil dipisahkan menjadi `today` (saldo aktual, kewajiban aktif, saldo setelah kewajiban) dan `period` (arus kas, titik grafik, tagihan, kategori, serta navigasi periode sebelumnya/berikutnya/kini).
+- `reportPeriod`, `moveReportPeriod`, `periodCashFlow`, `cashFlowBuckets`, `actualBalances`, `summarizeLiability`, `summarizeBills`, dan `balanceAfterLiabilities` dipakai ulang agar batas periode, alokasi pembayaran, dan arus kas tidak dihitung dengan rumus ganda.
+- Mingguan memakai titik harian Senin–Minggu, bulanan memakai titik harian, dan tahunan memakai 12 titik bulanan. Batas periode inklusif; titik tanpa transaksi bernilai nol.
+- Saldo awal dan pokok transfer tidak masuk arus gabungan. Biaya transfer masuk `expense` dan `transferFees` satu kali, lalu dikelompokkan ke kategori sistem Biaya admin. Pinjaman cair dan pembayaran kewajiban masuk pembiayaan sesuai tanggal kas; pencatatan utang lama/PayLater tanpa arus kas tidak menambah pembiayaan. Beli/jual emas masuk investasi; saldo awal, harga manual, dan valuasi emas tidak memengaruhi kas.
+- Kategori belanja tunai dan biaya transfer digabung per kategori, termasuk kategori yang sudah diarsipkan. Urutan menurun, persentase dua desimal dihitung dengan BigInt, dan total kategori sama dengan `expense`.
+- Tagihan periode menjumlah jadwal berdasarkan tanggal jatuh tempo, termasuk cicilan yang sudah lunas. Sisa periode memakai alokasi pembayaran yang tersedia. Utang tanpa tempo tetap masuk kewajiban aktif, tetapi tidak masuk tagihan periode.
+- Semua angka memakai cutoff `today`: transaksi dan pembayaran setelah hari ini diabaikan pada saldo, arus kas, buckets, kategori, dan alokasi kewajiban. Jadwal tagihan mendatang dari kewajiban yang sudah tercatat tetap tampil pada periode mendatang.
+- Agregasi kewajiban membangun indeks `liabilityId`/`transactionId` satu kali lalu memakai mesin alokasi domain yang sama, sehingga setiap kewajiban tidak memindai ulang seluruh transaksi, pembayaran, dan cicilan.
+- Overflow per bagian diisolasi: nilai yang gagal menjadi `null` dan ditandai pada `overflow`, sedangkan angka lain yang valid tetap tersedia. Kewajiban aktif, nominal tagihan periode, dan sisa tagihan periode memakai flag terpisah (`activeObligations`, `billsScheduled`, `billsRemaining`); `bills` bernilai benar bila salah satu agregat tagihan gagal. Aritmetika uang memakai BigInt sampai nilai akhir berada di batas aman.
+
+## Kontrak hasil
+
+```ts
+reportSummary(profile, period, today) => {
+  today: { date, actualBalance, activeObligations, balanceAfterObligations },
+  period: {
+    period,
+    navigation: { previous, next, current },
+    cashFlow: {
+      income, expense, financingIn, financingOut,
+      investmentIn, investmentOut, transferFees,
+      inflow, outflow, net
+    } | null,
+    buckets: Array<{ date, ...cashFlow }> | null,
+    bills: { scheduled: number | null, remaining: number | null } | null,
+    categories: Array<{
+      categoryId, name, archived, amount, percent
+    }> | null
+  },
+  overflow: { ... }
+}
+```
+
+`percent` bernilai `null` bila total belanja nol. `null` pada angka lain menandai bagian yang melewati batas aman dan ditandai `overflow`; UI PR-18 menampilkan pesan tidak tersedia, bukan nol palsu.
+
+## Fixture dan bukti pengujian
+
+- `src/reports/fixtures/report-profile.ts` menyediakan profil rekonsiliasi sintetis (Rp2.000.000 awal, gaji Rp5.000.000, belanja Rp500.000, PayLater Rp1.200.000, pembayaran Rp400.000), helper transaksi/kewajiban, dan `reportProfile()` yang dapat dipakai ulang PR-18.
+- `src/reports/fixtures/report-scale.ts` menyediakan profil sintetis 10.000 transaksi dan 1.000 kewajiban untuk regression test serta benchmark.
+- `src/reports/report.test.ts` memeriksa:
+  - rekonsiliasi spec: saldo aktual Rp6.100.000, kewajiban Rp800.000, saldo setelah kewajiban Rp5.300.000, arus bersih +Rp4.100.000;
+  - cutoff `today` 2026-12-04 dengan pembayaran Rp400.000 tertanggal 2026-12-05: saldo aktual Rp6.500.000, kewajiban aktif Rp1.200.000, saldo setelah kewajiban Rp5.300.000, sisa tagihan Desember Rp400.000;
+  - AC09: pembayaran Rp400.000 pada Desember 2026 untuk jadwal Januari 2027; pembiayaan keluar Desember, jadwal Januari Rp400.000, sisa Rp0, dan saldo aktual tetap saat periode berpindah;
+  - titik harian/bulanan, Februari kabisat, minggu lintas tahun, periode kosong/mendatang, pembayaran sebagian dan koreksinya;
+  - biaya transfer tepat sekali, kategori arsip, jual/beli emas, serta utang lama/PayLater tanpa arus baru;
+  - isolasi overflow dan rekonsiliasi seluruh riwayat dengan saldo per rekening;
+  - overflow nominal tagihan periode tidak menghilangkan kewajiban aktif dan saldo setelah kewajiban yang valid;
+  - overflow kewajiban aktif tidak menghilangkan nominal/sisa tagihan periode yang valid;
+  - pergantian periode dengan dan tanpa overflow mempertahankan seluruh nilai `today` yang valid.
+- `src/reports/report.scale.test.ts` memastikan agregasi 10.000 transaksi dan 1.000 kewajiban menghasilkan angka yang sama dan selesai di bawah 1 detik.
+- `scripts/report-benchmark.ts` mengukur 30 pengulangan setelah 3 pemanasan; jalankan dengan `npx jiti scripts/report-benchmark.ts`.
+
+## Benchmark agregasi kewajiban
+
+Lingkungan: Windows, Node 24, profil sintetis 10.000 transaksi dan 1.000 kewajiban, 30 pengulangan setelah 3 pemanasan.
+
+| Tahap | Median | p95 | Maksimum |
+| --- | ---: | ---: | ---: |
+| Sebelum indeks | 1.648,98 ms | 1.985,50 ms | 1.989,95 ms |
+| Setelah indeks | 254,11 ms | 295,91 ms | 424,40 ms |
+| Setelah isolasi overflow P3 | 237,37 ms | 319,30 ms | 345,86 ms |
+
+Target spec p95 ganti periode ≤1 detik terpenuhi. Benchmark ini dijalankan di desktop, bukan verifikasi perangkat Android.
+
+## Bukti yang masih tertunda
+
+| Bukti | Status |
+| --- | --- |
+| UI Beranda, grafik berpasangan, tabel aksesibel, tagihan terdekat, transaksi terbaru, dan mode privasi | PR-18 |
+| Perbandingan angka UI dengan fixture dan AC14 | PR-18 |
+| Pengujian perangkat nyata dan pembaca layar | Fase 6 |
