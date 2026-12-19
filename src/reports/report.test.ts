@@ -123,6 +123,8 @@ describe("report selectors", () => {
       cashFlow: false,
       buckets: false,
       bills: false,
+      billsScheduled: false,
+      billsRemaining: false,
       categories: false,
     });
   });
@@ -772,6 +774,189 @@ describe("report selectors", () => {
       scheduled: 0,
       remaining: 0,
     });
+  });
+
+  it("keeps valid obligations and cash when the period bill total overflows", () => {
+    const max = Number.MAX_SAFE_INTEGER;
+    const account = "00000000-0000-4000-8000-000000000e01";
+    const liability = "00000000-0000-4000-8000-000000000e02";
+    const firstRepayment = "00000000-0000-4000-8000-000000000e03";
+    const secondRepayment = "00000000-0000-4000-8000-000000000e04";
+    const profile = reportProfile({
+      accounts: [reportAccount(account, "BCA", "2026-12-01", max)],
+      transactions: [
+        reportRepayment(firstRepayment, account, liability, max, "2026-12-05"),
+        reportRepayment(secondRepayment, account, liability, max, "2026-12-06"),
+      ],
+      categories: [],
+      liabilities: [
+        reportLiability(liability, {
+          kind: "paylater",
+          origin: "new",
+          party: "SPayLater",
+          title: "Belanja",
+          recordedDate: "2026-12-01",
+          totalDue: max,
+          term: 2,
+          firstDueDate: "2026-12-05",
+        }),
+      ],
+      installments: [
+        reportInstallment(
+          "00000000-0000-4000-8000-000000000e05",
+          liability,
+          1,
+          "2026-12-05",
+          max,
+        ),
+        reportInstallment(
+          "00000000-0000-4000-8000-000000000e06",
+          liability,
+          2,
+          "2026-12-20",
+          max,
+        ),
+      ],
+      payments: [
+        reportPayment(
+          "00000000-0000-4000-8000-000000000e07",
+          liability,
+          firstRepayment,
+          "2026-12-05",
+        ),
+        reportPayment(
+          "00000000-0000-4000-8000-000000000e08",
+          liability,
+          secondRepayment,
+          "2026-12-06",
+        ),
+      ],
+      goldOpenings: [],
+      goldManualPrices: [],
+    });
+    const today = reportFixtureToday;
+    const december = reportSummary(
+      profile,
+      reportPeriod("monthly", today),
+      today,
+    );
+
+    expect(december.today).toEqual({
+      date: today,
+      actualBalance: -max,
+      activeObligations: 0,
+      balanceAfterObligations: -max,
+    });
+    expect(december.period.bills).toEqual({ scheduled: null, remaining: 0 });
+    expect(december.overflow).toMatchObject({
+      activeObligations: false,
+      balanceAfterObligations: false,
+      bills: true,
+      billsScheduled: true,
+      billsRemaining: false,
+    });
+
+    const january = reportSummary(
+      profile,
+      moveReportPeriod(reportPeriod("monthly", today), 1),
+      today,
+    );
+    expect(january.today).toEqual(december.today);
+    expect(january.period.bills).toEqual({ scheduled: 0, remaining: 0 });
+  });
+
+  it("keeps valid period bills when active obligations overflow", () => {
+    const max = Number.MAX_SAFE_INTEGER;
+    const account = "00000000-0000-4000-8000-000000000f01";
+    const liability = "00000000-0000-4000-8000-000000000f02";
+    const profile = reportProfile({
+      accounts: [reportAccount(account, "BCA", "2026-12-01", 0)],
+      transactions: [],
+      categories: [],
+      liabilities: [
+        reportLiability(liability, {
+          kind: "paylater",
+          origin: "new",
+          party: "SPayLater",
+          title: "Belanja",
+          recordedDate: "2026-12-01",
+          totalDue: max,
+          term: 2,
+          firstDueDate: "2026-12-10",
+        }),
+      ],
+      installments: [
+        reportInstallment(
+          "00000000-0000-4000-8000-000000000f03",
+          liability,
+          1,
+          "2026-12-10",
+          max,
+        ),
+        reportInstallment(
+          "00000000-0000-4000-8000-000000000f04",
+          liability,
+          2,
+          "2027-02-10",
+          1,
+        ),
+      ],
+      payments: [],
+      goldOpenings: [],
+      goldManualPrices: [],
+    });
+    const today = reportFixtureToday;
+    const december = reportSummary(
+      profile,
+      reportPeriod("monthly", today),
+      today,
+    );
+
+    expect(december.today).toEqual({
+      date: today,
+      actualBalance: 0,
+      activeObligations: null,
+      balanceAfterObligations: null,
+    });
+    expect(december.period.bills).toEqual({
+      scheduled: max,
+      remaining: max,
+    });
+    expect(december.overflow).toMatchObject({
+      activeObligations: true,
+      balanceAfterObligations: false,
+      bills: false,
+      billsScheduled: false,
+      billsRemaining: false,
+    });
+
+    const januaryPeriod = moveReportPeriod(reportPeriod("monthly", today), 1);
+    const january = reportSummary(profile, januaryPeriod, today);
+    const february = reportSummary(
+      profile,
+      moveReportPeriod(januaryPeriod, 1),
+      today,
+    );
+    expect(january.today).toEqual(december.today);
+    expect(february.today).toEqual(december.today);
+    expect(january.period.bills).toEqual({ scheduled: 0, remaining: 0 });
+    expect(february.period.bills).toEqual({ scheduled: 1, remaining: 1 });
+  });
+
+  it("keeps every valid today value across period changes", () => {
+    const profile = reportProfile();
+    const today = reportFixtureToday;
+    const monthly = reportPeriod("monthly", today);
+    const expected = reportSummary(profile, monthly, today).today;
+
+    for (const period of [
+      reportPeriod("weekly", today),
+      reportPeriod("yearly", today),
+      moveReportPeriod(monthly, -1),
+      moveReportPeriod(monthly, 1),
+    ]) {
+      expect(reportSummary(profile, period, today).today).toEqual(expected);
+    }
   });
 
   it("reconciles the full history with every account balance", () => {

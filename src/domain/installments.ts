@@ -5,7 +5,13 @@ import {
   withinRange,
   type DateRange,
 } from "./calendar";
-import { addRupiah, nonnegativeRupiah, positiveRupiah, rupiah } from "./money";
+import {
+  addRupiah,
+  nonnegativeRupiah,
+  positiveRupiah,
+  rupiah,
+  rupiahFromBigInt,
+} from "./money";
 
 export interface Installment {
   sequence: number;
@@ -46,27 +52,45 @@ export interface InstallmentBalance {
   remaining: number;
 }
 
+export interface BillTotals {
+  outstanding: bigint;
+  scheduledInPeriod: bigint;
+  remainingInPeriod: bigint;
+}
+
 // The caller supplies remaining amounts as of today, after applying any payments.
-export function summarizeBills(
+export function billTotals(
   installments: readonly InstallmentBalance[],
   period: DateRange,
-) {
+): BillTotals {
   assertDateRange(period);
-  let outstanding = 0;
-  let scheduledInPeriod = 0;
-  let remainingInPeriod = 0;
+  let outstanding = 0n;
+  let scheduledInPeriod = 0n;
+  let remainingInPeriod = 0n;
   for (const { dueDate, amount, remaining } of installments) {
     positiveRupiah(amount);
     if (nonnegativeRupiah(remaining) > amount)
       throw new RangeError("Sisa tidak boleh melebihi nominal cicilan.");
-    outstanding = addRupiah(outstanding, remaining);
+    outstanding += BigInt(remaining);
     if (dueDate === null) continue;
     assertCalendarDate(dueDate);
     if (!withinRange(dueDate, period)) continue;
-    scheduledInPeriod = addRupiah(scheduledInPeriod, amount);
-    remainingInPeriod = addRupiah(remainingInPeriod, remaining);
+    scheduledInPeriod += BigInt(amount);
+    remainingInPeriod += BigInt(remaining);
   }
   return { outstanding, scheduledInPeriod, remainingInPeriod };
+}
+
+export function summarizeBills(
+  installments: readonly InstallmentBalance[],
+  period: DateRange,
+) {
+  const totals = billTotals(installments, period);
+  return {
+    outstanding: rupiahFromBigInt(totals.outstanding),
+    scheduledInPeriod: rupiahFromBigInt(totals.scheduledInPeriod),
+    remainingInPeriod: rupiahFromBigInt(totals.remainingInPeriod),
+  };
 }
 
 export function balanceAfterLiabilities(

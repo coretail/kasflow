@@ -11,10 +11,7 @@ import {
   cashFlowBuckets,
   periodCashFlow,
 } from "../domain/cash-flow";
-import {
-  balanceAfterLiabilities,
-  summarizeBills,
-} from "../domain/installments";
+import { balanceAfterLiabilities, billTotals } from "../domain/installments";
 import { rupiahFromBigInt } from "../domain/money";
 import {
   allocatePaymentsFromLedger,
@@ -47,8 +44,8 @@ export interface ReportCategory {
 }
 
 export interface ReportBills {
-  scheduled: number;
-  remaining: number;
+  scheduled: number | null;
+  remaining: number | null;
 }
 
 export interface ReportSummary {
@@ -77,6 +74,8 @@ export interface ReportSummary {
     cashFlow: boolean;
     buckets: boolean;
     bills: boolean;
+    billsScheduled: boolean;
+    billsRemaining: boolean;
     categories: boolean;
   };
 }
@@ -172,11 +171,7 @@ function transactionsThrough(
   });
 }
 
-function reportLiabilityBills(
-  profile: Profile,
-  period: ReportPeriod,
-  today: string,
-) {
+function reportLiabilityRows(profile: Profile, today: string) {
   const ledger = liabilityLedger(
     profile.installments,
     profile.payments,
@@ -197,7 +192,7 @@ function reportLiabilityBills(
       });
     }
   }
-  return summarizeBills(rows, period);
+  return rows;
 }
 
 export function reportSummary(
@@ -214,13 +209,40 @@ export function reportSummary(
   const balance = attempt(
     () => actualBalances(profile.accounts, profile.transactions, today).total,
   );
-  const liability = attempt(() => reportLiabilityBills(profile, period, today));
+  const rowsAttempt = attempt(() => reportLiabilityRows(profile, today));
+  const rows = rowsAttempt.value;
+  const totalsAttempt =
+    rows === null
+      ? { value: null, overflow: false }
+      : attempt(() => billTotals(rows, period));
+  const totals = totalsAttempt.value;
+  const obligationAttempt =
+    totals === null
+      ? { value: null, overflow: false }
+      : attempt(() => rupiahFromBigInt(totals.outstanding));
+  const scheduledAttempt =
+    totals === null
+      ? { value: null, overflow: false }
+      : attempt(() => rupiahFromBigInt(totals.scheduledInPeriod));
+  const remainingAttempt =
+    totals === null
+      ? { value: null, overflow: false }
+      : attempt(() => rupiahFromBigInt(totals.remainingInPeriod));
   const actual = balance.value;
-  const dues = liability.value;
+  const obligations = obligationAttempt.value;
   const after =
-    actual !== null && dues !== null
-      ? attempt(() => balanceAfterLiabilities(actual, dues.outstanding))
+    actual !== null && obligations !== null
+      ? attempt(() => balanceAfterLiabilities(actual, obligations))
       : { value: null, overflow: false };
+  const activeOverflow =
+    rowsAttempt.overflow ||
+    totalsAttempt.overflow ||
+    obligationAttempt.overflow;
+  const scheduledOverflow =
+    rowsAttempt.overflow || totalsAttempt.overflow || scheduledAttempt.overflow;
+  const remainingOverflow =
+    rowsAttempt.overflow || totalsAttempt.overflow || remainingAttempt.overflow;
+  const billsOverflow = scheduledOverflow || remainingOverflow;
   const flow = attempt(() =>
     periodCashFlow(transactionsThrough(profile.transactions, today), period),
   );
@@ -239,7 +261,7 @@ export function reportSummary(
     today: {
       date: today,
       actualBalance: actual,
-      activeObligations: dues?.outstanding ?? null,
+      activeObligations: obligations,
       balanceAfterObligations: after.value,
     },
     period: {
@@ -252,21 +274,23 @@ export function reportSummary(
       cashFlow: flow.value,
       buckets: buckets.value,
       bills:
-        dues === null
+        totals === null
           ? null
           : {
-              scheduled: dues.scheduledInPeriod,
-              remaining: dues.remainingInPeriod,
+              scheduled: scheduledAttempt.value,
+              remaining: remainingAttempt.value,
             },
       categories: categories.value,
     },
     overflow: {
       actualBalance: balance.overflow,
-      activeObligations: liability.overflow,
+      activeObligations: activeOverflow,
       balanceAfterObligations: after.overflow,
       cashFlow: flow.overflow,
       buckets: buckets.overflow,
-      bills: liability.overflow,
+      bills: billsOverflow,
+      billsScheduled: scheduledOverflow,
+      billsRemaining: remainingOverflow,
       categories: categories.overflow,
     },
   };

@@ -13,7 +13,7 @@ Status: PR-17 diimplementasikan pada branch `feat/report-selectors`. UI Beranda,
 - Tagihan periode menjumlah jadwal berdasarkan tanggal jatuh tempo, termasuk cicilan yang sudah lunas. Sisa periode memakai alokasi pembayaran yang tersedia. Utang tanpa tempo tetap masuk kewajiban aktif, tetapi tidak masuk tagihan periode.
 - Semua angka memakai cutoff `today`: transaksi dan pembayaran setelah hari ini diabaikan pada saldo, arus kas, buckets, kategori, dan alokasi kewajiban. Jadwal tagihan mendatang dari kewajiban yang sudah tercatat tetap tampil pada periode mendatang.
 - Agregasi kewajiban membangun indeks `liabilityId`/`transactionId` satu kali lalu memakai mesin alokasi domain yang sama, sehingga setiap kewajiban tidak memindai ulang seluruh transaksi, pembayaran, dan cicilan.
-- Overflow per bagian diisolasi: nilai yang gagal menjadi `null` dan ditandai pada `overflow`, sedangkan angka lain yang valid tetap tersedia. Aritmetika uang memakai BigInt sampai nilai akhir berada dalam batas aman.
+- Overflow per bagian diisolasi: nilai yang gagal menjadi `null` dan ditandai pada `overflow`, sedangkan angka lain yang valid tetap tersedia. Kewajiban aktif, nominal tagihan periode, dan sisa tagihan periode memakai flag terpisah (`activeObligations`, `billsScheduled`, `billsRemaining`); `bills` bernilai benar bila salah satu agregat tagihan gagal. Aritmetika uang memakai BigInt sampai nilai akhir berada di batas aman.
 
 ## Kontrak hasil
 
@@ -29,7 +29,7 @@ reportSummary(profile, period, today) => {
       inflow, outflow, net
     } | null,
     buckets: Array<{ date, ...cashFlow }> | null,
-    bills: { scheduled, remaining } | null,
+    bills: { scheduled: number | null, remaining: number | null } | null,
     categories: Array<{
       categoryId, name, archived, amount, percent
     }> | null
@@ -50,7 +50,10 @@ reportSummary(profile, period, today) => {
   - AC09: pembayaran Rp400.000 pada Desember 2026 untuk jadwal Januari 2027; pembiayaan keluar Desember, jadwal Januari Rp400.000, sisa Rp0, dan saldo aktual tetap saat periode berpindah;
   - titik harian/bulanan, Februari kabisat, minggu lintas tahun, periode kosong/mendatang, pembayaran sebagian dan koreksinya;
   - biaya transfer tepat sekali, kategori arsip, jual/beli emas, serta utang lama/PayLater tanpa arus baru;
-  - isolasi overflow dan rekonsiliasi seluruh riwayat dengan saldo per rekening.
+  - isolasi overflow dan rekonsiliasi seluruh riwayat dengan saldo per rekening;
+  - overflow nominal tagihan periode tidak menghilangkan kewajiban aktif dan saldo setelah kewajiban yang valid;
+  - overflow kewajiban aktif tidak menghilangkan nominal/sisa tagihan periode yang valid;
+  - pergantian periode dengan dan tanpa overflow mempertahankan seluruh nilai `today` yang valid.
 - `src/reports/report.scale.test.ts` memastikan agregasi 10.000 transaksi dan 1.000 kewajiban menghasilkan angka yang sama dan selesai di bawah 1 detik.
 - `scripts/report-benchmark.ts` mengukur 30 pengulangan setelah 3 pemanasan; jalankan dengan `npx jiti scripts/report-benchmark.ts`.
 
@@ -62,6 +65,7 @@ Lingkungan: Windows, Node 24, profil sintetis 10.000 transaksi dan 1.000 kewajib
 | --- | ---: | ---: | ---: |
 | Sebelum indeks | 1.648,98 ms | 1.985,50 ms | 1.989,95 ms |
 | Setelah indeks | 254,11 ms | 295,91 ms | 424,40 ms |
+| Setelah isolasi overflow P3 | 237,37 ms | 319,30 ms | 345,86 ms |
 
 Target spec p95 ganti periode ≤1 detik terpenuhi. Benchmark ini dijalankan di desktop, bukan verifikasi perangkat Android.
 
