@@ -278,12 +278,7 @@ export function GoldPricePanel({
   valuation: GoldValuation;
   today: string;
 }) {
-  const {
-    state: priceState,
-    refreshStatus,
-    refreshError,
-    refresh,
-  } = useGoldPrices();
+  const { state: priceState, refreshStatus, refresh } = useGoldPrices();
   const heldBrands = [...valuation.byBrand.values()]
     .filter((row) => row.weightUnits > 0)
     .map((row) => row.brand);
@@ -299,20 +294,16 @@ export function GoldPricePanel({
   return (
     <section className="panel cash-editor" aria-labelledby="gold-price-title">
       <h2 id="gold-price-title">Harga acuan per gram</h2>
-      {priceState.status === "loading" && (
-        <p role="status">Memuat harga acuan…</p>
-      )}
+      {priceState.status === "loading" && <p>Memuat harga acuan…</p>}
       {priceState.status === "error" && (
-        <p role="alert">
-          Harga acuan belum dapat dimuat. Data tersimpan tetap ditampilkan.
-        </p>
+        <p>Harga acuan belum dapat dimuat. Data tersimpan tetap ditampilkan.</p>
       )}
       {heldBrands.length === 0 ? (
         <p>Tambahkan emas untuk melihat harga acuan.</p>
       ) : (
         <>
           <div className="account-field">
-            <label htmlFor="gold-price-brand">Merek</label>
+            <label htmlFor="gold-price-brand">Merek harga acuan</label>
             <select
               id="gold-price-brand"
               className="control"
@@ -356,17 +347,10 @@ export function GoldPricePanel({
             <p>Belum ada harga. Isi harga manual sementara.</p>
           )}
           {refreshStatus === "offline" && (
-            <p role="status">Offline. Menampilkan harga tersimpan.</p>
+            <p>Offline. Menampilkan harga tersimpan.</p>
           )}
-          {refreshStatus === "failed" && (
-            <p role="alert">
-              Belum bisa memperbarui harga.
-              {refreshError ? ` ${refreshError}` : ""}
-            </p>
-          )}
-          {refreshStatus === "refreshing" && (
-            <p role="status">Memperbarui harga…</p>
-          )}
+          {refreshStatus === "failed" && <p>Belum bisa memperbarui harga.</p>}
+          {refreshStatus === "refreshing" && <p>Memperbarui harga…</p>}
           <div className="account-actions">
             <button
               className="control"

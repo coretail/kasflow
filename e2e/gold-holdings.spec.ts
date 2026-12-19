@@ -66,7 +66,7 @@ test("shows reactive holdings across tabs and masks weight on both pages", async
   await page.getByRole("button", { name: "Sembunyikan nominal" }).click();
   await expect(holdings).not.toContainText("1,1000");
   await expect(holdings).not.toContainText("1,3500");
-  await expect(holdings.getByText("Berat disembunyikan")).toHaveCount(5);
+  await expect(holdings.getByText("Berat disembunyikan")).toHaveCount(6);
   await page.getByRole("link", { name: "Beranda", exact: true }).click();
   const card = page.getByRole("region", { name: "Tabungan emas" });
   await expect(card).not.toContainText("1,3500");
