@@ -486,6 +486,207 @@ it("keeps valid brands when one average cost overflows", () => {
   ).not.toBeInTheDocument();
 });
 
+it("distinguishes missing prices from failed estimates and total overflow", () => {
+  state = {
+    status: "ready",
+    profile: profileWith(
+      [],
+      [
+        {
+          id: "a",
+          createdAt: "2026-12-01T03:00:00.000Z",
+          updatedAt: "2026-12-01T03:00:00.000Z",
+          revision: 1,
+          brand: "ANTAM",
+          weightUnits: 1,
+          openingCost: 1,
+        },
+        {
+          id: "u",
+          createdAt: "2026-12-01T03:00:00.000Z",
+          updatedAt: "2026-12-01T03:00:00.000Z",
+          revision: 1,
+          brand: "UBS",
+          weightUnits: 1,
+          openingCost: 1,
+        },
+      ],
+    ),
+  };
+  goldPriceState = readyPrices([
+    pricePoint("ANTAM", 2_000),
+    pricePoint("UBS", 2_000),
+  ]);
+  const view = show();
+  expect(screen.getAllByText("0,0002 g").length).toBeGreaterThan(0);
+  expect(
+    screen.getByText("Estimasi tidak tersedia: ANTAM, UBS."),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/Belum ada harga/)).not.toBeInTheDocument();
+  expect(screen.getAllByText("Tidak tersedia").length).toBeGreaterThan(0);
+  view.unmount();
+
+  state = {
+    status: "ready",
+    profile: profileWith(
+      [],
+      [
+        {
+          id: "a",
+          createdAt: "2026-12-01T03:00:00.000Z",
+          updatedAt: "2026-12-01T03:00:00.000Z",
+          revision: 1,
+          brand: "ANTAM",
+          weightUnits: 10_000,
+          openingCost: 1,
+        },
+        {
+          id: "u",
+          createdAt: "2026-12-01T03:00:00.000Z",
+          updatedAt: "2026-12-01T03:00:00.000Z",
+          revision: 1,
+          brand: "UBS",
+          weightUnits: 10_000,
+          openingCost: 1,
+        },
+      ],
+    ),
+  };
+  goldPriceState = readyPrices([
+    pricePoint("ANTAM", 8_000_000_000_000_000),
+    pricePoint("UBS", 8_000_000_000_000_000),
+  ]);
+  show();
+  expect(
+    screen.getByText(
+      "Total estimasi tidak tersedia karena melebihi batas perhitungan.",
+    ),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/Belum ada harga/)).not.toBeInTheDocument();
+  expect(screen.getAllByText("Tidak tersedia").length).toBeGreaterThan(0);
+});
+
+it("keeps grams and valid brands when the total cost basis overflows", () => {
+  state = {
+    status: "ready",
+    profile: profileWith(
+      [],
+      [
+        {
+          id: "a",
+          createdAt: "2026-12-01T03:00:00.000Z",
+          updatedAt: "2026-12-01T03:00:00.000Z",
+          revision: 1,
+          brand: "ANTAM",
+          weightUnits: 10_000,
+          openingCost: 5_000_000_000_000_000,
+        },
+        {
+          id: "u",
+          createdAt: "2026-12-01T03:00:00.000Z",
+          updatedAt: "2026-12-01T03:00:00.000Z",
+          revision: 1,
+          brand: "UBS",
+          weightUnits: 10_000,
+          openingCost: 5_000_000_000_000_000,
+        },
+      ],
+    ),
+  };
+  goldPriceState = readyPrices([
+    pricePoint("ANTAM", 2_100_000),
+    pricePoint("UBS", 2_100_000),
+  ]);
+  const view = show();
+  expect(screen.getAllByText("2,0000 g").length).toBeGreaterThan(0);
+  expect(
+    screen.getAllByText("Rp5.000.000.000.000.000").length,
+  ).toBeGreaterThanOrEqual(2);
+  expect(screen.getAllByText("Rp2.100.000").length).toBeGreaterThanOrEqual(2);
+  expect(screen.getAllByText("Tidak tersedia").length).toBeGreaterThan(0);
+  expect(
+    screen.queryByRole("link", { name: "Lengkapi modal awal" }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByText("Saldo emas belum dapat dihitung"),
+  ).not.toBeInTheDocument();
+  view.unmount();
+
+  state = {
+    status: "ready",
+    profile: profileWith(
+      [
+        {
+          id: "b1",
+          createdAt: "2026-12-01T03:00:00.000Z",
+          updatedAt: "2026-12-01T03:00:00.000Z",
+          revision: 1,
+          kind: "gold_buy",
+          accountId: "account",
+          amount: 5_000_000_000_000_000,
+          date: "2026-12-01",
+          title: "Beli emas ANTAM",
+          notes: null,
+          fee: 0,
+          categoryId: null,
+          destinationId: null,
+          liabilityId: null,
+          gold: {
+            brand: "ANTAM",
+            weightUnits: 10_000,
+            pricePerGram: 5_000_000_000_000_000,
+          },
+        },
+        {
+          id: "b2",
+          createdAt: "2026-12-02T03:00:00.000Z",
+          updatedAt: "2026-12-02T03:00:00.000Z",
+          revision: 1,
+          kind: "gold_buy",
+          accountId: "account",
+          amount: 5_000_000_000_000_000,
+          date: "2026-12-02",
+          title: "Beli emas ANTAM",
+          notes: null,
+          fee: 0,
+          categoryId: null,
+          destinationId: null,
+          liabilityId: null,
+          gold: {
+            brand: "ANTAM",
+            weightUnits: 10_000,
+            pricePerGram: 5_000_000_000_000_000,
+          },
+        },
+      ],
+      [
+        {
+          id: "u",
+          createdAt: "2026-12-01T03:00:00.000Z",
+          updatedAt: "2026-12-01T03:00:00.000Z",
+          revision: 1,
+          brand: "UBS",
+          weightUnits: 10_000,
+          openingCost: 2_000_000,
+        },
+      ],
+    ),
+  };
+  show();
+  expect(screen.getAllByText("3,0000 g").length).toBeGreaterThan(0);
+  const brands = screen.getByRole("region", { name: "Valuasi per merek" });
+  const antam = within(brands)
+    .getByRole("heading", { name: "ANTAM" })
+    .closest(".account-preview") as HTMLElement;
+  expect(within(antam).getAllByText("Tidak tersedia").length).toBeGreaterThan(
+    0,
+  );
+  const ubs = within(brands)
+    .getByRole("heading", { name: "UBS" })
+    .closest(".account-preview") as HTMLElement;
+  expect(within(ubs).getAllByText("Rp2.000.000").length).toBeGreaterThan(0);
+});
+
 it("keeps holdings and actions when the valuation itself cannot be computed", () => {
   state = {
     status: "ready",

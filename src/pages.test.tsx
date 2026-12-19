@@ -197,6 +197,76 @@ it("keeps grams and valid estimates on Beranda when one average cost overflows",
   home.unmount();
 });
 
+it("distinguishes missing prices from failed estimates on Beranda", () => {
+  state = {
+    status: "ready",
+    profile: profile(
+      [],
+      [
+        {
+          id: "a",
+          createdAt: "2026-12-01T03:00:00.000Z",
+          updatedAt: "2026-12-01T03:00:00.000Z",
+          revision: 1,
+          brand: "ANTAM",
+          weightUnits: 1,
+          openingCost: 1,
+        },
+        {
+          id: "u",
+          createdAt: "2026-12-01T03:00:00.000Z",
+          updatedAt: "2026-12-01T03:00:00.000Z",
+          revision: 1,
+          brand: "UBS",
+          weightUnits: 1,
+          openingCost: 1,
+        },
+      ],
+    ),
+  };
+  goldPriceState = {
+    status: "ready",
+    snapshot: {
+      points: [point("ANTAM", 2_000), point("UBS", 2_000)],
+      generatedAt: null,
+    },
+  };
+  const view = showHome();
+  expect(screen.getByText("Estimasi tidak tersedia.")).toBeInTheDocument();
+  expect(
+    screen.getByText("Estimasi tidak tersedia: ANTAM, UBS."),
+  ).toBeInTheDocument();
+  expect(screen.queryByText("Belum ada harga.")).not.toBeInTheDocument();
+  view.unmount();
+
+  state = {
+    status: "ready",
+    profile: profile(
+      [],
+      [
+        {
+          id: "a",
+          createdAt: "2026-12-01T03:00:00.000Z",
+          updatedAt: "2026-12-01T03:00:00.000Z",
+          revision: 1,
+          brand: "ANTAM",
+          weightUnits: 10_000,
+          openingCost: 2_000_000,
+        },
+      ],
+    ),
+  };
+  goldPriceState = {
+    status: "ready",
+    snapshot: { points: [], generatedAt: null },
+  };
+  showHome();
+  expect(screen.getByText("Belum ada harga.")).toBeInTheDocument();
+  expect(
+    screen.queryByText("Estimasi tidak tersedia."),
+  ).not.toBeInTheDocument();
+});
+
 it("keeps grams on Beranda when the valuation cannot be computed", () => {
   state = {
     status: "ready",

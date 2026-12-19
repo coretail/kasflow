@@ -4,7 +4,11 @@ import Nominal from "../Nominal";
 import { usePreferences } from "../preferences/preferences";
 import { useGoldPrices } from "./gold-price-context";
 import { GoldWeight } from "./holdings";
-import type { GoldBrandValuation, GoldValuation } from "./valuation";
+import {
+  goldEstimateUnavailable,
+  type GoldBrandValuation,
+  type GoldValuation,
+} from "./valuation";
 
 const percentFormat = new Intl.NumberFormat("id-ID", {
   minimumFractionDigits: 2,
@@ -32,9 +36,11 @@ function Percent({ value }: { value: number | null }) {
 function GainResult({
   value,
   percent,
+  unavailable = false,
 }: {
   value: number | null;
   percent?: number | null;
+  unavailable?: boolean;
 }) {
   const { hideAmounts } = usePreferences();
   if (hideAmounts) {
@@ -45,7 +51,8 @@ function GainResult({
       </span>
     );
   }
-  if (value === null) return <span>Belum diketahui</span>;
+  if (value === null)
+    return <span>{unavailable ? "Tidak tersedia" : "Belum diketahui"}</span>;
   const label = value > 0 ? "Laba" : value < 0 ? "Rugi" : "Laba/rugi";
   return (
     <>
@@ -91,9 +98,11 @@ export function GoldEstimateNote({
           {valuation.heldBrandCount} merek
         </p>
       )}
-      {valuation.coverage === "partial" && valuation.pricedBrandCount === 0 && (
-        <p>Belum ada harga untuk merek yang dimiliki.</p>
-      )}
+      {valuation.coverage === "partial" &&
+        valuation.pricedBrandCount === 0 &&
+        valuation.missingBrands.length === valuation.heldBrandCount && (
+          <p>Belum ada harga untuk merek yang dimiliki.</p>
+        )}
       {valuation.missingBrands.length > 0 && (
         <p>Belum tercakup: {valuation.missingBrands.join(", ")}.</p>
       )}
@@ -102,6 +111,9 @@ export function GoldEstimateNote({
           Estimasi tidak tersedia:{" "}
           {valuation.estimateUnavailableBrands.join(", ")}.
         </p>
+      )}
+      {valuation.totalEstimateOverflow && (
+        <p>Total estimasi tidak tersedia karena melebihi batas perhitungan.</p>
       )}
       {dateText && <p>{dateText}</p>}
       {valuation.hasStalePrice && (
@@ -135,8 +147,7 @@ export function GoldValuationSummary({
           <dd>
             {valuation.totalEstimate === null ? (
               <span>
-                {valuation.pricedBrandCount > 0 ||
-                valuation.estimateUnavailableBrands.length > 0
+                {goldEstimateUnavailable(valuation)
                   ? "Tidak tersedia"
                   : "Belum ada harga"}
               </span>
@@ -155,10 +166,14 @@ export function GoldValuationSummary({
           <dt>Modal tersisa</dt>
           <dd>
             {valuation.totalCostBasis === null ? (
-              <>
-                <span>Belum diketahui</span>
-                <MissingCostLink />
-              </>
+              valuation.totalCostBasisUnavailable ? (
+                <span>Tidak tersedia</span>
+              ) : (
+                <>
+                  <span>Belum diketahui</span>
+                  <MissingCostLink />
+                </>
+              )
             ) : (
               <Nominal value={valuation.totalCostBasis} />
             )}
@@ -185,7 +200,12 @@ export function GoldValuationSummary({
           <dt>Potensi laba/rugi</dt>
           <dd>
             {valuation.totalPotential === null ? (
-              <span>Belum diketahui</span>
+              <span>
+                {valuation.totalCostBasisUnavailable ||
+                goldEstimateUnavailable(valuation)
+                  ? "Tidak tersedia"
+                  : "Belum diketahui"}
+              </span>
             ) : (
               <GainResult
                 value={valuation.totalPotential}
@@ -243,7 +263,11 @@ function brandDetail(row: GoldBrandValuation) {
           <dt>Modal tersisa</dt>
           <dd>
             {row.costBasis === null ? (
-              <span>Belum diketahui</span>
+              <span>
+                {row.costBasisUnavailable
+                  ? "Tidak tersedia"
+                  : "Belum diketahui"}
+              </span>
             ) : (
               <Nominal value={row.costBasis} />
             )}
@@ -275,6 +299,9 @@ function brandDetail(row: GoldBrandValuation) {
               <GainResult
                 value={row.potential}
                 percent={row.potentialPercent}
+                unavailable={
+                  row.costBasisUnavailable || row.estimateUnavailable
+                }
               />
             ) : (
               <span>Tidak ada saldo</span>

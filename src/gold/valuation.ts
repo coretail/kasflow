@@ -18,6 +18,7 @@ export interface GoldBrandValuation {
   brand: string;
   weightUnits: number;
   costBasis: number | null;
+  costBasisUnavailable: boolean;
   averageCostPerGram: number | null;
   averageCostUnavailable: boolean;
   estimate: number | null;
@@ -34,7 +35,9 @@ export interface GoldValuation {
   byBrand: Map<string, GoldBrandValuation>;
   totalWeightUnits: number;
   totalEstimate: number | null;
+  totalEstimateOverflow: boolean;
   totalCostBasis: number | null;
+  totalCostBasisUnavailable: boolean;
   totalAverageCostPerGram: number | null;
   totalAverageCostUnavailable: boolean;
   totalPotential: number | null;
@@ -49,6 +52,14 @@ export interface GoldValuation {
   datesMixed: boolean;
   hasOldPrice: boolean;
   hasStalePrice: boolean;
+}
+
+export function goldEstimateUnavailable(valuation: GoldValuation): boolean {
+  return (
+    valuation.totalEstimate === null &&
+    (valuation.totalEstimateOverflow ||
+      valuation.estimateUnavailableBrands.length > 0)
+  );
 }
 
 function subtractRupiah(value: number, subtracted: number): number {
@@ -111,6 +122,7 @@ export function goldValuation(
       brand: cost.brand,
       weightUnits: cost.weightUnits,
       costBasis: cost.costBasis,
+      costBasisUnavailable: cost.costBasisUnavailable,
       averageCostPerGram: cost.averageCostPerGram,
       averageCostUnavailable: cost.averageCostUnavailable,
       estimate,
@@ -170,6 +182,7 @@ export function goldValuation(
     priced.length === heldBrandCount
       ? subtractRupiah(totalEstimate, costs.totalCostBasis)
       : null;
+  const totalEstimateOverflow = totalEstimate === null && priced.length > 0;
   let totalAverageCostPerGram: number | null = null;
   let totalAverageCostUnavailable = false;
   if (costs.totalCostBasis !== null) {
@@ -181,12 +194,16 @@ export function goldValuation(
     } catch {
       totalAverageCostUnavailable = true;
     }
+  } else if (costs.totalCostBasisUnavailable) {
+    totalAverageCostUnavailable = true;
   }
   return {
     byBrand,
     totalWeightUnits: costs.totalWeightUnits,
     totalEstimate,
+    totalEstimateOverflow,
     totalCostBasis: costs.totalCostBasis,
+    totalCostBasisUnavailable: costs.totalCostBasisUnavailable,
     totalAverageCostPerGram,
     totalAverageCostUnavailable,
     totalPotential,

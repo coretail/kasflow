@@ -22,6 +22,7 @@ export interface GoldBrandCost {
   brand: string;
   weightUnits: number;
   costBasis: number | null;
+  costBasisUnavailable: boolean;
   averageCostPerGram: number | null;
   averageCostUnavailable: boolean;
   realizedGain: number | null;
@@ -31,6 +32,7 @@ export interface GoldCostSummary {
   byBrand: Map<string, GoldBrandCost>;
   totalWeightUnits: number;
   totalCostBasis: number | null;
+  totalCostBasisUnavailable: boolean;
   totalRealizedGain: number | null;
 }
 
@@ -165,6 +167,15 @@ export function goldCostBasis(
     else totalBasis += state.basis;
     if (state.realizedUnknown) realizedUnknown = true;
     totalRealized += state.realized;
+    let costBasis: number | null = null;
+    let costBasisUnavailable = false;
+    if (state.basis !== null) {
+      try {
+        costBasis = rupiahFromBigInt(state.basis);
+      } catch {
+        costBasisUnavailable = true;
+      }
+    }
     let averageCostPerGram: number | null = null;
     let averageCostUnavailable = false;
     if (state.basis !== null) {
@@ -177,7 +188,8 @@ export function goldCostBasis(
     byBrand.set(brand, {
       brand,
       weightUnits: Number(state.units),
-      costBasis: state.basis === null ? null : rupiahFromBigInt(state.basis),
+      costBasis,
+      costBasisUnavailable,
       averageCostPerGram,
       averageCostUnavailable,
       realizedGain: state.realizedUnknown
@@ -186,10 +198,20 @@ export function goldCostBasis(
     });
   }
   if (totalUnits > MAX_SAFE) throw new RangeError("Total gram tidak aman.");
+  let totalCostBasis: number | null = null;
+  let totalCostBasisUnavailable = false;
+  if (!basisUnknown) {
+    try {
+      totalCostBasis = rupiahFromBigInt(totalBasis);
+    } catch {
+      totalCostBasisUnavailable = true;
+    }
+  }
   return {
     byBrand,
     totalWeightUnits: Number(totalUnits),
-    totalCostBasis: basisUnknown ? null : rupiahFromBigInt(totalBasis),
+    totalCostBasis,
+    totalCostBasisUnavailable,
     totalRealizedGain: realizedUnknown ? null : rupiahFromBigInt(totalRealized),
   };
 }

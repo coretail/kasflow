@@ -395,6 +395,44 @@ it("keeps valid estimates when a brand or aggregate average cost overflows", () 
   expect(aggregate.byBrand.get("UBS")?.estimate).toBe(210);
 });
 
+it("keeps grams and estimates when the total cost basis overflows", () => {
+  const costs = goldCostBasis(
+    [
+      {
+        brand: "ANTAM",
+        weightUnits: 10_000,
+        openingCost: 5_000_000_000_000_000,
+      },
+      {
+        brand: "UBS",
+        weightUnits: 10_000,
+        openingCost: 5_000_000_000_000_000,
+      },
+    ],
+    [],
+  );
+  const valued = goldValuation(
+    costs,
+    references([point("ANTAM", 2_100_000), point("UBS", 2_100_000)]),
+    today,
+  );
+  expect(valued.totalWeightUnits).toBe(20_000);
+  expect(valued.totalEstimate).toBe(4_200_000);
+  expect(valued.totalCostBasis).toBeNull();
+  expect(valued.totalCostBasisUnavailable).toBe(true);
+  expect(valued.totalAverageCostPerGram).toBeNull();
+  expect(valued.totalAverageCostUnavailable).toBe(true);
+  expect(valued.totalPotential).toBeNull();
+  expect(valued.totalPotentialPercent).toBeNull();
+  expect(valued.byBrand.get("ANTAM")).toMatchObject({
+    costBasis: 5_000_000_000_000_000,
+    costBasisUnavailable: false,
+    estimate: 2_100_000,
+    potential: -4_999_999_997_900_000,
+  });
+  expect(valued.byBrand.get("UBS")?.estimate).toBe(2_100_000);
+});
+
 it("rounds each brand once to Rupiah and guards total overflow", () => {
   const costs = goldCostBasis(
     [
@@ -427,6 +465,7 @@ it("rounds each brand once to Rupiah and guards total overflow", () => {
   expect(guarded.byBrand.get("ANTAM")?.estimate).toBe(8_000_000_000_000_000);
   expect(guarded.byBrand.get("UBS")?.estimate).toBe(8_000_000_000_000_000);
   expect(guarded.totalEstimate).toBeNull();
+  expect(guarded.totalEstimateOverflow).toBe(true);
   expect(guarded.totalPotential).toBeNull();
 });
 

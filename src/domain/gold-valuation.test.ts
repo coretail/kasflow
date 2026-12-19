@@ -64,6 +64,7 @@ it("reconciles the AC19 weighted cost and AC20 realized gain per brand", () => {
     brand: "ANTAM",
     weightUnits: 50_000,
     costBasis: 9_000_000,
+    costBasisUnavailable: false,
     averageCostPerGram: 1_800_000,
     averageCostUnavailable: false,
     realizedGain: 0,
@@ -135,6 +136,7 @@ it("keeps unknown opening costs unknown until the stock is sold out", () => {
     brand: "ANTAM",
     weightUnits: 0,
     costBasis: 0,
+    costBasisUnavailable: false,
     averageCostPerGram: null,
     averageCostUnavailable: false,
     realizedGain: null,
@@ -182,6 +184,7 @@ it("distinguishes a known zero basis from an unknown basis", () => {
     brand: "Galeri 24",
     weightUnits: 10_000,
     costBasis: 0,
+    costBasisUnavailable: false,
     averageCostPerGram: 0,
     averageCostUnavailable: false,
     realizedGain: 250_000,
@@ -238,6 +241,65 @@ it("isolates an overflowed average cost per brand", () => {
   });
   expect(result.totalWeightUnits).toBe(10_001);
   expect(result.totalCostBasis).toBe(1_000_002_000_000);
+});
+
+it("isolates cost basis overflow per brand and in the aggregate", () => {
+  const hugeBuys: GoldCostTransaction[] = [
+    {
+      id: "b1",
+      date: "2026-12-01",
+      createdAt: "2026-12-01T03:00:00.000Z",
+      kind: "gold_buy",
+      amount: 5_000_000_000_000_000,
+      gold: { brand: "ANTAM", weightUnits: 10_000 },
+    },
+    {
+      id: "b2",
+      date: "2026-12-02",
+      createdAt: "2026-12-02T03:00:00.000Z",
+      kind: "gold_buy",
+      amount: 5_000_000_000_000_000,
+      gold: { brand: "ANTAM", weightUnits: 10_000 },
+    },
+  ];
+  const perBrand = goldCostBasis([], hugeBuys);
+  expect(perBrand.byBrand.get("ANTAM")).toMatchObject({
+    weightUnits: 20_000,
+    costBasis: null,
+    costBasisUnavailable: true,
+    averageCostPerGram: 5_000_000_000_000_000,
+    realizedGain: 0,
+  });
+  expect(perBrand.totalWeightUnits).toBe(20_000);
+  expect(perBrand.totalCostBasis).toBeNull();
+  expect(perBrand.totalCostBasisUnavailable).toBe(true);
+
+  const aggregate = goldCostBasis(
+    [
+      {
+        brand: "ANTAM",
+        weightUnits: 10_000,
+        openingCost: 5_000_000_000_000_000,
+      },
+      {
+        brand: "UBS",
+        weightUnits: 10_000,
+        openingCost: 5_000_000_000_000_000,
+      },
+    ],
+    [],
+  );
+  expect(aggregate.byBrand.get("ANTAM")).toMatchObject({
+    costBasis: 5_000_000_000_000_000,
+    costBasisUnavailable: false,
+  });
+  expect(aggregate.byBrand.get("UBS")).toMatchObject({
+    costBasis: 5_000_000_000_000_000,
+    costBasisUnavailable: false,
+  });
+  expect(aggregate.totalWeightUnits).toBe(20_000);
+  expect(aggregate.totalCostBasis).toBeNull();
+  expect(aggregate.totalCostBasisUnavailable).toBe(true);
 });
 
 it("uses ledger order and rejects duplicates and historical deficits", () => {

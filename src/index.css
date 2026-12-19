@@ -802,6 +802,7 @@ button.control {
 
 .gold-price-table td .nominal {
   display: inline;
+  white-space: nowrap;
 }
 
 .gold-valuation-grid {
