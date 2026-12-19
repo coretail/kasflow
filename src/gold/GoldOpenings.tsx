@@ -577,7 +577,7 @@ export default function GoldOpenings({
   }
 
   return (
-    <div className="account-stack">
+    <div id="gold-openings" className="account-stack">
       <h2>Saldo awal emas</h2>
       <p>Emas yang dimiliki pada awal pembukuan, tanpa mutasi kas.</p>
       {notice && <p role="status">{notice}</p>}

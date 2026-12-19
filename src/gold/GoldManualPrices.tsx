@@ -488,7 +488,11 @@ export default function GoldManualPrices({
   }
 
   return (
-    <section className="panel cash-editor" aria-label="Harga acuan manual">
+    <section
+      id="gold-manual-prices"
+      className="panel cash-editor"
+      aria-label="Harga acuan manual"
+    >
       <h2>Harga acuan manual</h2>
       <p>
         Buyback manual dipakai bila harga otomatis hari ini belum tersedia.

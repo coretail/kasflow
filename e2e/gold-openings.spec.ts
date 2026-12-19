@@ -87,7 +87,9 @@ test("records custom and built-in openings, directs duplicates and preserves cas
     ]),
   );
   await page.reload();
-  await expect(page.getByText("Rp300.000")).toBeVisible();
+  await expect(
+    page.locator("#gold-openings").getByText("Rp300.000"),
+  ).toBeVisible();
   await page.getByRole("button", { name: "Catat saldo awal" }).click();
   await page.getByLabel("Merek", { exact: true }).selectOption("Lainnya");
   await page.getByLabel("Nama merek").fill(" LOGAM nusantara ");
@@ -116,12 +118,16 @@ test("completes cost, previews changes, cancels deletion and hides private value
     page.getByText("Saldo awal emas tidak mengubah kas."),
   ).toBeVisible();
   await page.getByRole("button", { name: "Simpan koreksi" }).click();
-  await expect(page.getByText("Rp1.500.000")).toBeVisible();
+  await expect(
+    page.locator("#gold-openings").getByText("Rp1.500.000"),
+  ).toBeVisible();
   await page.getByRole("button", { name: "Hapus saldo awal ANTAM" }).click();
   const dialog = page.getByRole("dialog", { name: "Hapus saldo awal ANTAM?" });
   await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: "Batal" }).click();
-  await expect(page.getByText("Rp1.500.000")).toBeVisible();
+  await expect(
+    page.locator("#gold-openings").getByText("Rp1.500.000"),
+  ).toBeVisible();
   await page.getByRole("button", { name: "Koreksi saldo awal ANTAM" }).click();
   await page.getByLabel("Berat (gram)").fill("2.5");
   await page.getByRole("button", { name: "Sembunyikan nominal" }).click();

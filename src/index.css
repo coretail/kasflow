@@ -741,3 +741,89 @@ button.control {
   color: var(--action);
   border-color: var(--action);
 }
+
+.gold-chart {
+  width: 100%;
+  min-width: 0;
+  min-height: 240px;
+  margin-top: 12px;
+}
+
+.gold-chart-tooltip {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 12px;
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.gold-chart-tooltip .nominal {
+  display: inline;
+}
+
+.gold-chart-tooltip p {
+  margin-top: 4px;
+  color: var(--muted);
+}
+
+.gold-chart-key {
+  font-size: 13px;
+}
+
+.gold-price-table-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+  margin-top: 12px;
+}
+
+.gold-price-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.gold-price-table caption {
+  padding-bottom: 8px;
+  color: var(--muted);
+  text-align: left;
+}
+
+.gold-price-table th,
+.gold-price-table td {
+  border-bottom: 1px solid var(--border);
+  padding: 8px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.gold-price-table thead th {
+  font-weight: 700;
+}
+
+.gold-price-table td .nominal {
+  display: inline;
+  white-space: nowrap;
+}
+
+.gold-valuation-grid {
+  display: grid;
+  gap: 16px;
+}
+
+@media (min-width: 900px) {
+  .gold-valuation-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .gold-valuation-grid .cash-editor {
+    max-width: none;
+    margin-inline: 0;
+  }
+}
+
+.gold-side-column {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}

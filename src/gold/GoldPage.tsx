@@ -8,16 +8,22 @@ import {
 import { Link, useLocation, useOutlet } from "react-router";
 import { useProfile } from "../accounts/profile-context";
 import PageTitle from "../PageTitle";
-import { getGoldHoldings } from "./getGoldHoldings";
-import { GoldWeight } from "./holdings";
+import {
+  GoldBrandDetails,
+  GoldPricePanel,
+  GoldValuationSummary,
+} from "./GoldPortfolio";
+import GoldPriceChart from "./GoldPriceChart";
 import GoldManualPrices from "./GoldManualPrices";
 import GoldOpenings from "./GoldOpenings";
 import GoldHistory from "./GoldHistory";
+import { GoldWeight } from "./holdings";
+import { useGoldValuation } from "./useGoldValuation";
 
 export default function GoldPage() {
   const { state } = useProfile();
   const profile = state.status === "ready" ? state.profile : undefined;
-  const holdings = profile?.settings ? getGoldHoldings(profile) : undefined;
+  const { holdings, valuation, today } = useGoldValuation(profile);
   const outlet = useOutlet();
   const location = useLocation();
   const detailOpen = Boolean(outlet);
@@ -91,80 +97,82 @@ export default function GoldPage() {
         ) : (
           <PageTitle title="Tabungan emas" />
         )}
-        <section className="panel cash-editor" aria-label="Kepemilikan emas">
-          {state.status === "loading" ? (
-            <p role="status">Memuat kepemilikan emas…</p>
-          ) : state.status === "error" ? (
-            <p>
-              Kepemilikan emas belum dapat dimuat. Gunakan Coba lagi di atas.
-            </p>
-          ) : !profile?.settings ? (
-            <>
-              <p>Siapkan profil untuk melihat kepemilikan emas.</p>
-              <Link className="text-link" to="/mulai">
-                Mulai mencatat
-              </Link>
-            </>
-          ) : holdings === null ? (
-            <p role="alert">
-              Saldo emas belum dapat dihitung. Data Anda tetap tersimpan.
-            </p>
-          ) : holdings ? (
-            <>
-              <h2>Total berat</h2>
+        <div className="gold-valuation-grid">
+          <section className="panel cash-editor" aria-label="Kepemilikan emas">
+            {state.status === "loading" ? (
+              <p role="status">Memuat kepemilikan emas…</p>
+            ) : state.status === "error" ? (
               <p>
-                <GoldWeight units={holdings.total} />
+                Kepemilikan emas belum dapat dimuat. Gunakan Coba lagi di atas.
               </p>
-              {holdings.total === 0 && <p>Sudah punya emas?</p>}
-              {holdings.byBrand.size > 0 && (
-                <>
-                  <h2>Per merek</h2>
-                  <dl className="cash-impacts">
-                    {Array.from(holdings.byBrand.entries())
-                      .sort(([a], [b]) => a.localeCompare(b, "id-ID"))
-                      .map(([brand, units]) => (
-                        <div key={brand}>
-                          <dt>{brand}</dt>
-                          <dd>
-                            <GoldWeight units={units} />
-                          </dd>
-                        </div>
-                      ))}
-                  </dl>
-                </>
-              )}
-              <div className="account-actions">
-                <Link
-                  id="gold-buy-link"
-                  className="primary-action"
-                  to="/emas/baru?aksi=beli"
-                  replace={onNewForm}
-                  state={actionLinkState}
-                  onClick={(event) => remember(event, "beli")}
-                >
-                  Beli emas
+            ) : !profile?.settings ? (
+              <>
+                <p>Siapkan profil untuk melihat kepemilikan emas.</p>
+                <Link className="text-link" to="/mulai">
+                  Mulai mencatat
                 </Link>
-                <Link
-                  id="gold-sell-link"
-                  className="control"
-                  to="/emas/baru?aksi=jual"
-                  replace={onNewForm}
-                  state={actionLinkState}
-                  onClick={(event) => remember(event, "jual")}
-                >
-                  Jual emas
-                </Link>
-              </div>
-              <GoldOpenings
-                key={detailOpen ? "detail" : "list"}
-                profile={profile}
-                detailOpen={detailOpen}
-                blockedByOtherEditor={activeEditor === "manual"}
-                onEditorActiveChange={setOpeningActive}
-              />
-            </>
-          ) : null}
-        </section>
+              </>
+            ) : holdings === null ? (
+              <p role="alert">
+                Saldo emas belum dapat dihitung. Data Anda tetap tersimpan.
+              </p>
+            ) : holdings ? (
+              <>
+                <h2>Total berat</h2>
+                <p>
+                  <GoldWeight units={holdings.total} />
+                </p>
+                {holdings.total === 0 && <p>Sudah punya emas?</p>}
+                {valuation ? (
+                  <>
+                    <GoldValuationSummary valuation={valuation} today={today} />
+                    <GoldBrandDetails valuation={valuation} />
+                  </>
+                ) : (
+                  <p role="alert">
+                    Valuasi emas belum dapat dihitung. Data Anda tetap
+                    tersimpan.
+                  </p>
+                )}
+                <div className="account-actions">
+                  <Link
+                    id="gold-buy-link"
+                    className="primary-action"
+                    to="/emas/baru?aksi=beli"
+                    replace={onNewForm}
+                    state={actionLinkState}
+                    onClick={(event) => remember(event, "beli")}
+                  >
+                    Beli emas
+                  </Link>
+                  <Link
+                    id="gold-sell-link"
+                    className="control"
+                    to="/emas/baru?aksi=jual"
+                    replace={onNewForm}
+                    state={actionLinkState}
+                    onClick={(event) => remember(event, "jual")}
+                  >
+                    Jual emas
+                  </Link>
+                </div>
+                <GoldOpenings
+                  key={detailOpen ? "detail" : "list"}
+                  profile={profile}
+                  detailOpen={detailOpen}
+                  blockedByOtherEditor={activeEditor === "manual"}
+                  onEditorActiveChange={setOpeningActive}
+                />
+              </>
+            ) : null}
+          </section>
+          {profile?.settings && holdings && valuation && (
+            <div className="gold-side-column">
+              <GoldPricePanel valuation={valuation} today={today} />
+              <GoldPriceChart valuation={valuation} today={today} />
+            </div>
+          )}
+        </div>
         {profile?.settings && holdings && (
           <>
             <GoldManualPrices
