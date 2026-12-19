@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { expect, it } from "vitest";
 import {
+  goldAverageCostPerGram,
   goldCostAllocation,
   goldCostBasis,
   type GoldCostOpening,
@@ -182,6 +183,13 @@ it("distinguishes a known zero basis from an unknown basis", () => {
     averageCostPerGram: 0,
     realizedGain: 250_000,
   });
+});
+
+it("rounds the display-only average half up without using it for allocation", () => {
+  expect(goldAverageCostPerGram(9_000_000, 50_000)).toBe(1_800_000);
+  expect(goldAverageCostPerGram(100, 3)).toBe(333_333);
+  expect(goldAverageCostPerGram(0, 10_000)).toBe(0);
+  expect(goldAverageCostPerGram(100, 0)).toBeNull();
 });
 
 it("aggregates brands and hides incomplete portfolio totals", () => {

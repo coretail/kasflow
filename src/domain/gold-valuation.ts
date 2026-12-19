@@ -74,9 +74,20 @@ export function goldCostAllocation(
   return nonnegativeRupiah(rupiahFromBigInt(halfUp(basis * sold, before)));
 }
 
-function averageCostPerGram(basis: bigint, units: bigint): number | null {
+function averageFromBigInt(basis: bigint, units: bigint): number | null {
   if (units === 0n) return null;
   return rupiahFromBigInt(halfUp(basis * UNITS_PER_GRAM, units));
+}
+
+/** Display-only weighted average, rounded half up to whole Rupiah. */
+export function goldAverageCostPerGram(
+  costBasis: number,
+  weightUnits: number,
+): number | null {
+  return averageFromBigInt(
+    safeMoney(costBasis, false),
+    safeUnits(weightUnits, false),
+  );
 }
 
 /**
@@ -160,7 +171,7 @@ export function goldCostBasis(
       averageCostPerGram:
         state.basis === null
           ? null
-          : averageCostPerGram(state.basis, state.units),
+          : averageFromBigInt(state.basis, state.units),
       realizedGain: state.realizedUnknown
         ? null
         : rupiahFromBigInt(state.realized),
