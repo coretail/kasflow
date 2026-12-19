@@ -132,7 +132,10 @@ test("AC08: urgency follows Jakarta days through midnight, wake-up, partial paym
 
   // Cancelling the settlement payment brings the warning back.
   await page.getByRole("link", { name: "Tagihan", exact: true }).click();
-  await page.getByRole("link", { name: /Belanja ponsel/ }).click();
+  await expect(billsList(page)).toBeVisible();
+  await billsList(page)
+    .getByRole("link", { name: /Belanja ponsel/ })
+    .click();
   await detail
     .getByRole("link", { name: /Pembayaran Belanja ponsel/ })
     .filter({ hasText: "-Rp1.100.000" })

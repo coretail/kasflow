@@ -3,6 +3,7 @@ import { performance } from "node:perf_hooks";
 import { describe, expect, it } from "vitest";
 import { reportPeriod } from "../domain/calendar";
 import { reportScaleProfile, reportScaleToday } from "./fixtures/report-scale";
+import { nextBillSummary } from "./next-bill";
 import { reportSummary } from "./report";
 
 describe("report selectors at scale", () => {
@@ -41,6 +42,16 @@ describe("report selectors at scale", () => {
       scheduled: 1_000_000,
       remaining: 0,
     });
+    expect(elapsed).toBeLessThan(1_000);
+  });
+
+  it("builds the next bill from one ledger at scale", () => {
+    const profile = reportScaleProfile();
+    const started = performance.now();
+    const next = nextBillSummary(profile, reportScaleToday);
+    const elapsed = performance.now() - started;
+
+    expect(next).toEqual({ kind: "none" });
     expect(elapsed).toBeLessThan(1_000);
   });
 });
