@@ -15,15 +15,16 @@ import {
 import { summarizeNextBill, urgencyLabels } from "./liabilities/due-dates";
 import { historyDate } from "./history/history";
 import { CashRows } from "./transactions/TransactionPages";
-import { getGoldHoldings } from "./gold/getGoldHoldings";
+import { GoldEstimateNote } from "./gold/GoldPortfolio";
 import { GoldWeight } from "./gold/holdings";
+import { useGoldValuation } from "./gold/useGoldValuation";
 
 export function HomePage() {
   const { state } = useProfile();
   const { hideAmounts } = usePreferences();
   const today = useJakartaToday();
   const profile = state.status === "ready" ? state.profile : undefined;
-  const gold = profile?.settings ? getGoldHoldings(profile) : undefined;
+  const { holdings: gold, valuation } = useGoldValuation(profile);
   const balance = profile?.settings ? profile.balances.total : null;
   let obligations: number | null = null;
   if (profile?.settings) {
@@ -159,12 +160,24 @@ export function HomePage() {
           </h2>
           {state.status === "loading" ? (
             <p>Memuat emas…</p>
-          ) : state.status === "error" || gold === null ? (
+          ) : state.status === "error" ||
+            gold === null ||
+            valuation === null ? (
             <p>Saldo emas belum dapat ditampilkan.</p>
-          ) : gold ? (
-            <p>
-              Total berat <GoldWeight units={gold.total} />
-            </p>
+          ) : gold && valuation ? (
+            <>
+              <p>
+                Total berat <GoldWeight units={gold.total} />
+              </p>
+              {valuation.totalEstimate !== null && (
+                <p>
+                  Estimasi buyback <Nominal value={valuation.totalEstimate} />
+                </p>
+              )}
+              {valuation.totalEstimate === null &&
+                valuation.heldBrandCount > 0 && <p>Belum ada harga.</p>}
+              <GoldEstimateNote valuation={valuation} today={today} />
+            </>
           ) : (
             <p>Mulai mencatat untuk melihat emas.</p>
           )}

@@ -11,23 +11,37 @@ import { createMemoryRouter, MemoryRouter, RouterProvider } from "react-router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Profile } from "../accounts/accounts";
 import type { ProfileState } from "../accounts/profile-context";
+import type { GoldPricePoint } from "../domain/gold-prices";
+import { hideAmountsKey } from "../preferences/preferences";
 import PreferencesProvider from "../preferences/PreferencesProvider";
 import GoldPage from "./GoldPage";
 
 let state: ProfileState;
 let repo: unknown = {};
+let goldPriceState:
+  | { status: "loading" }
+  | { status: "error"; error: unknown }
+  | {
+      status: "ready";
+      snapshot: { points: GoldPricePoint[]; generatedAt: string | null };
+    } = {
+  status: "ready",
+  snapshot: { points: [], generatedAt: null },
+};
+let goldRefreshStatus = "idle";
+const refresh = vi.fn(async () => ({ status: "updated" }));
 vi.mock("../accounts/profile-context", () => ({
   useProfile: () => ({ state, repo }),
 }));
+vi.mock("../useJakartaToday", () => ({
+  useJakartaToday: () => "2026-12-18",
+}));
 vi.mock("./gold-price-context", () => ({
   useGoldPrices: () => ({
-    state: {
-      status: "ready",
-      snapshot: { points: [], generatedAt: null },
-    },
-    refreshStatus: "idle",
+    state: goldPriceState,
+    refreshStatus: goldRefreshStatus,
     refreshError: null,
-    refresh: vi.fn(),
+    refresh,
   }),
 }));
 
@@ -43,6 +57,12 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   localStorage.clear();
+  goldPriceState = {
+    status: "ready",
+    snapshot: { points: [], generatedAt: null },
+  };
+  goldRefreshStatus = "idle";
+  refresh.mockClear();
   vi.restoreAllMocks();
 });
 
@@ -126,11 +146,11 @@ it("keeps a sold-out brand visible with its zero balance", () => {
   };
   show();
   expect(screen.getByText("Sudah punya emas?")).toBeInTheDocument();
-  expect(screen.getByText("ANTAM", { selector: "dt" })).toBeInTheDocument();
   expect(
-    screen.getByRole("heading", { name: "ANTAM", level: 3 }),
-  ).toBeInTheDocument();
-  expect(screen.getAllByText("0,0000 g")).toHaveLength(2);
+    screen.getAllByRole("heading", { name: "ANTAM", level: 3 }).length,
+  ).toBeGreaterThan(0);
+  expect(screen.getAllByText("0,0000 g")).toHaveLength(3);
+  expect(screen.getAllByText("Tidak ada saldo").length).toBeGreaterThan(0);
 });
 
 it("coordinates manual and opening editors so only one draft blocker is active", async () => {
@@ -241,4 +261,284 @@ it("coordinates manual and opening editors so only one draft blocker is active",
     .map(String)
     .join(" ");
   expect(messages).not.toMatch(/multiple|blocker/i);
+});
+
+const settings = {
+  id: "settings",
+  createdAt: "2026-12-01T03:00:00.000Z",
+  updatedAt: "2026-12-01T03:00:00.000Z",
+  revision: 1,
+  scope: "local",
+  startDate: "2026-12-01",
+  currency: "IDR",
+  timeZone: "Asia/Jakarta",
+  schemaVersion: 1,
+} as const;
+
+function goldBuy(
+  id: string,
+  brand: string,
+  weightUnits: number,
+  pricePerGram: number,
+  date = "2026-12-01",
+) {
+  return {
+    id,
+    createdAt: `${date}T03:00:00.000Z`,
+    updatedAt: `${date}T03:00:00.000Z`,
+    revision: 1,
+    kind: "gold_buy" as const,
+    accountId: "account",
+    amount: (weightUnits * pricePerGram) / 10_000,
+    date,
+    title: `Beli emas ${brand}`,
+    notes: null,
+    fee: 0,
+    categoryId: null,
+    destinationId: null,
+    liabilityId: null,
+    gold: { brand, weightUnits, pricePerGram },
+  };
+}
+
+function goldSell(
+  id: string,
+  brand: string,
+  weightUnits: number,
+  pricePerGram: number,
+  date = "2026-12-10",
+) {
+  return {
+    ...goldBuy(id, brand, weightUnits, pricePerGram, date),
+    kind: "gold_sell" as const,
+    title: `Jual emas ${brand}`,
+  };
+}
+
+function profileWith(
+  transactions: unknown[],
+  goldOpenings: unknown[] = [],
+  goldManualPrices: unknown[] = [],
+) {
+  return {
+    settings,
+    accounts: [],
+    categories: [],
+    transactions,
+    liabilities: [],
+    installments: [],
+    payments: [],
+    goldOpenings,
+    goldManualPrices,
+    balances: { total: 0, byAccount: new Map() },
+  } as unknown as Profile;
+}
+
+function pricePoint(
+  brand: "ANTAM" | "UBS" | "Galeri 24",
+  buybackPerGram: number,
+  publishedDate = "2026-12-18",
+): GoldPricePoint {
+  return {
+    brand,
+    source: "Fixture sintetis",
+    publishedDate,
+    sellPerGram: buybackPerGram + 300_000,
+    buybackPerGram,
+    fetchedAt: `${publishedDate}T03:00:00.000Z`,
+  };
+}
+
+function readyPrices(points: GoldPricePoint[]) {
+  return {
+    status: "ready" as const,
+    snapshot: { points, generatedAt: "2026-12-18T03:00:00.000Z" },
+  };
+}
+
+it("shows the AC19 valuation and price panel, then the AC20 loss after a sale", () => {
+  const buys = [
+    goldBuy("b2", "ANTAM", 20_000, 1_500_000),
+    goldBuy("b3", "ANTAM", 30_000, 2_000_000),
+  ];
+  state = { status: "ready", profile: profileWith(buys) };
+  goldPriceState = readyPrices([pricePoint("ANTAM", 2_204_000)]);
+  const view = show();
+
+  expect(screen.getAllByText("Estimasi buyback").length).toBeGreaterThan(0);
+  expect(screen.getAllByText("Rp11.020.000").length).toBeGreaterThan(0);
+  expect(screen.getAllByText("Rp9.000.000").length).toBeGreaterThan(0);
+  expect(screen.getAllByText("Rp1.800.000").length).toBeGreaterThan(0);
+  expect(screen.getAllByText("+Rp2.020.000").length).toBeGreaterThan(0);
+  expect(screen.getAllByText("(22,44%)").length).toBeGreaterThan(0);
+  expect(
+    screen.getByText("Harga hari ini · 18 Desember 2026"),
+  ).toBeInTheDocument();
+  expect(screen.getByText("Rp2.504.000")).toBeInTheDocument();
+  expect(screen.getAllByText("Rp2.204.000").length).toBeGreaterThan(0);
+
+  state = {
+    status: "ready",
+    profile: profileWith([...buys, goldSell("s1", "ANTAM", 10_000, 2_100_000)]),
+  };
+  goldPriceState = readyPrices([pricePoint("ANTAM", 1_700_000)]);
+  view.rerender(
+    <PreferencesProvider>
+      <MemoryRouter>
+        <GoldPage />
+      </MemoryRouter>
+    </PreferencesProvider>,
+  );
+  expect(screen.getAllByText("-Rp400.000").length).toBeGreaterThan(0);
+  expect(screen.getAllByText("+Rp300.000").length).toBeGreaterThan(0);
+  expect(screen.getAllByText("Rp7.200.000").length).toBeGreaterThan(0);
+  expect(screen.getAllByText("Rp6.800.000").length).toBeGreaterThan(0);
+});
+
+it("labels partial coverage, missing brands, and lets automatic replace manual on the same date", () => {
+  state = {
+    status: "ready",
+    profile: profileWith(
+      [goldBuy("b", "ANTAM", 20_000, 1_500_000)],
+      [
+        {
+          id: "o",
+          createdAt: "2026-12-01T03:00:00.000Z",
+          updatedAt: "2026-12-01T03:00:00.000Z",
+          revision: 1,
+          brand: "UBS",
+          weightUnits: 10_000,
+          openingCost: 2_000_000,
+        },
+      ],
+    ),
+  };
+  goldPriceState = readyPrices([pricePoint("ANTAM", 2_200_000)]);
+  const view = show();
+  expect(
+    screen.getByText("Estimasi parsial · 1 dari 2 merek"),
+  ).toBeInTheDocument();
+  expect(screen.getByText("Belum tercakup: UBS.")).toBeInTheDocument();
+  expect(screen.getAllByText("Rp4.400.000").length).toBeGreaterThan(0);
+
+  state = {
+    status: "ready",
+    profile: profileWith(
+      [goldBuy("b", "ANTAM", 20_000, 1_500_000)],
+      [
+        {
+          id: "o",
+          createdAt: "2026-12-01T03:00:00.000Z",
+          updatedAt: "2026-12-01T03:00:00.000Z",
+          revision: 1,
+          brand: "UBS",
+          weightUnits: 10_000,
+          openingCost: 2_000_000,
+        },
+      ],
+      [
+        {
+          id: "m",
+          createdAt: "2026-12-18T03:00:00.000Z",
+          updatedAt: "2026-12-18T03:00:00.000Z",
+          revision: 1,
+          brand: "UBS",
+          publishedDate: "2026-12-18",
+          buybackPerGram: 2_100_000,
+        },
+      ],
+    ),
+  };
+  view.rerender(
+    <PreferencesProvider>
+      <MemoryRouter>
+        <GoldPage />
+      </MemoryRouter>
+    </PreferencesProvider>,
+  );
+  expect(screen.queryByText(/Estimasi parsial/)).not.toBeInTheDocument();
+  expect(screen.getAllByText("Rp6.500.000").length).toBeGreaterThan(0);
+  expect(screen.getAllByText("Rp5.000.000").length).toBeGreaterThan(0);
+
+  goldPriceState = readyPrices([
+    pricePoint("ANTAM", 2_200_000),
+    pricePoint("UBS", 2_150_000),
+  ]);
+  view.rerender(
+    <PreferencesProvider>
+      <MemoryRouter>
+        <GoldPage />
+      </MemoryRouter>
+    </PreferencesProvider>,
+  );
+  expect(screen.getAllByText("Rp6.550.000").length).toBeGreaterThan(0);
+  expect(screen.getAllByText("Rp5.000.000").length).toBeGreaterThan(0);
+  expect(screen.getAllByText("Otomatis").length).toBeGreaterThan(0);
+});
+
+it("masks weights, amounts and percentages in privacy mode", () => {
+  localStorage.setItem(hideAmountsKey, "true");
+  state = {
+    status: "ready",
+    profile: profileWith([goldBuy("b", "ANTAM", 20_000, 1_500_000)]),
+  };
+  goldPriceState = readyPrices([pricePoint("ANTAM", 2_200_000)]);
+  show();
+  expect(screen.getAllByText("Nominal disembunyikan").length).toBeGreaterThan(
+    0,
+  );
+  expect(screen.getAllByText("Berat disembunyikan").length).toBeGreaterThan(0);
+  expect(
+    screen.getAllByText("Persentase disembunyikan").length,
+  ).toBeGreaterThan(0);
+  expect(screen.queryByText("Rp4.400.000")).not.toBeInTheDocument();
+  expect(screen.queryByText("22,44%")).not.toBeInTheDocument();
+});
+
+it("reports offline and failed price refresh states and keeps the manual action", () => {
+  state = {
+    status: "ready",
+    profile: profileWith([goldBuy("b", "ANTAM", 10_000, 2_000_000)]),
+  };
+  goldRefreshStatus = "offline";
+  const view = show();
+  expect(
+    screen.getByText("Offline. Menampilkan harga tersimpan."),
+  ).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Perbarui" }));
+  expect(refresh).toHaveBeenCalledTimes(1);
+  expect(
+    screen.getByRole("link", { name: "Atur harga manual" }),
+  ).toHaveAttribute("href", "#gold-manual-prices");
+
+  goldRefreshStatus = "failed";
+  view.rerender(
+    <PreferencesProvider>
+      <MemoryRouter>
+        <GoldPage />
+      </MemoryRouter>
+    </PreferencesProvider>,
+  );
+  expect(screen.getByText(/Belum bisa memperbarui harga/)).toBeInTheDocument();
+});
+
+it("applies privacy mode from another tab without losing the valuation", () => {
+  state = {
+    status: "ready",
+    profile: profileWith([goldBuy("b", "ANTAM", 20_000, 1_500_000)]),
+  };
+  goldPriceState = readyPrices([pricePoint("ANTAM", 2_200_000)]);
+  show();
+  expect(screen.getAllByText("Rp4.400.000").length).toBeGreaterThan(0);
+
+  localStorage.setItem(hideAmountsKey, "true");
+  act(() => {
+    window.dispatchEvent(
+      new StorageEvent("storage", { key: hideAmountsKey, newValue: "true" }),
+    );
+  });
+  expect(screen.queryByText("Rp4.400.000")).not.toBeInTheDocument();
+  expect(screen.getAllByText("Nominal disembunyikan").length).toBeGreaterThan(
+    0,
+  );
 });

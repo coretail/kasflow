@@ -8,16 +8,21 @@ import {
 import { Link, useLocation, useOutlet } from "react-router";
 import { useProfile } from "../accounts/profile-context";
 import PageTitle from "../PageTitle";
-import { getGoldHoldings } from "./getGoldHoldings";
-import { GoldWeight } from "./holdings";
+import {
+  GoldBrandDetails,
+  GoldPricePanel,
+  GoldValuationSummary,
+} from "./GoldPortfolio";
 import GoldManualPrices from "./GoldManualPrices";
 import GoldOpenings from "./GoldOpenings";
 import GoldHistory from "./GoldHistory";
+import { GoldWeight } from "./holdings";
+import { useGoldValuation } from "./useGoldValuation";
 
 export default function GoldPage() {
   const { state } = useProfile();
   const profile = state.status === "ready" ? state.profile : undefined;
-  const holdings = profile?.settings ? getGoldHoldings(profile) : undefined;
+  const { holdings, valuation, today } = useGoldValuation(profile);
   const outlet = useOutlet();
   const location = useLocation();
   const detailOpen = Boolean(outlet);
@@ -105,34 +110,19 @@ export default function GoldPage() {
                 Mulai mencatat
               </Link>
             </>
-          ) : holdings === null ? (
+          ) : holdings === null || valuation === null ? (
             <p role="alert">
               Saldo emas belum dapat dihitung. Data Anda tetap tersimpan.
             </p>
-          ) : holdings ? (
+          ) : holdings && valuation ? (
             <>
               <h2>Total berat</h2>
               <p>
                 <GoldWeight units={holdings.total} />
               </p>
               {holdings.total === 0 && <p>Sudah punya emas?</p>}
-              {holdings.byBrand.size > 0 && (
-                <>
-                  <h2>Per merek</h2>
-                  <dl className="cash-impacts">
-                    {Array.from(holdings.byBrand.entries())
-                      .sort(([a], [b]) => a.localeCompare(b, "id-ID"))
-                      .map(([brand, units]) => (
-                        <div key={brand}>
-                          <dt>{brand}</dt>
-                          <dd>
-                            <GoldWeight units={units} />
-                          </dd>
-                        </div>
-                      ))}
-                  </dl>
-                </>
-              )}
+              <GoldValuationSummary valuation={valuation} today={today} />
+              <GoldBrandDetails valuation={valuation} />
               <div className="account-actions">
                 <Link
                   id="gold-buy-link"
@@ -165,8 +155,9 @@ export default function GoldPage() {
             </>
           ) : null}
         </section>
-        {profile?.settings && holdings && (
+        {profile?.settings && holdings && valuation && (
           <>
+            <GoldPricePanel valuation={valuation} today={today} />
             <GoldManualPrices
               key={detailOpen ? "detail" : "list"}
               profile={profile}
