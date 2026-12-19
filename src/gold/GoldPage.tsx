@@ -112,19 +112,28 @@ export default function GoldPage() {
                   Mulai mencatat
                 </Link>
               </>
-            ) : holdings === null || valuation === null ? (
+            ) : holdings === null ? (
               <p role="alert">
                 Saldo emas belum dapat dihitung. Data Anda tetap tersimpan.
               </p>
-            ) : holdings && valuation ? (
+            ) : holdings ? (
               <>
                 <h2>Total berat</h2>
                 <p>
                   <GoldWeight units={holdings.total} />
                 </p>
                 {holdings.total === 0 && <p>Sudah punya emas?</p>}
-                <GoldValuationSummary valuation={valuation} today={today} />
-                <GoldBrandDetails valuation={valuation} />
+                {valuation ? (
+                  <>
+                    <GoldValuationSummary valuation={valuation} today={today} />
+                    <GoldBrandDetails valuation={valuation} />
+                  </>
+                ) : (
+                  <p role="alert">
+                    Valuasi emas belum dapat dihitung. Data Anda tetap
+                    tersimpan.
+                  </p>
+                )}
                 <div className="account-actions">
                   <Link
                     id="gold-buy-link"
@@ -164,7 +173,7 @@ export default function GoldPage() {
             </div>
           )}
         </div>
-        {profile?.settings && holdings && valuation && (
+        {profile?.settings && holdings && (
           <>
             <GoldManualPrices
               key={detailOpen ? "detail" : "list"}

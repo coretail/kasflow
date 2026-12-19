@@ -353,14 +353,85 @@ it("rounds each brand once to Rupiah and guards total overflow", () => {
     [opening("ANTAM", 1, 1), opening("UBS", 1, 1)],
     [],
   );
-  expect(() =>
-    goldValuation(
-      huge,
-      references([
-        point("ANTAM", 8_000_000_000_000_000),
-        point("UBS", 8_000_000_000_000_000),
-      ]),
-      today,
+  const guarded = goldValuation(
+    huge,
+    references([
+      point("ANTAM", 8_000_000_000_000_000),
+      point("UBS", 8_000_000_000_000_000),
+    ]),
+    today,
+  );
+  expect(guarded.byBrand.get("ANTAM")?.estimate).toBe(8_000_000_000_000_000);
+  expect(guarded.byBrand.get("UBS")?.estimate).toBe(8_000_000_000_000_000);
+  expect(guarded.totalEstimate).toBeNull();
+  expect(guarded.totalPotential).toBeNull();
+});
+
+it("keeps other brands when one estimate rounds to zero or overflows", () => {
+  const costs = goldCostBasis(
+    [opening("ANTAM", 0.0001, 1), opening("UBS", 1, 2_000_000)],
+    [],
+  );
+  const valued = goldValuation(
+    costs,
+    references([point("ANTAM", 2_000), point("UBS", 2_100_000)]),
+    today,
+  );
+  expect(valued.byBrand.get("ANTAM")).toMatchObject({
+    weightUnits: 1,
+    estimate: null,
+    estimateUnavailable: true,
+    potential: null,
+    potentialPercent: null,
+  });
+  expect(valued.byBrand.get("UBS")).toMatchObject({
+    weightUnits: 10_000,
+    estimate: 2_100_000,
+    estimateUnavailable: false,
+    potential: 100_000,
+    potentialPercent: 5,
+  });
+  expect(valued).toMatchObject({
+    coverage: "partial",
+    heldBrandCount: 2,
+    pricedBrandCount: 1,
+    missingBrands: [],
+    estimateUnavailableBrands: ["ANTAM"],
+    totalEstimate: 2_100_000,
+    totalCostBasis: 2_000_001,
+    totalPotential: null,
+    totalPotentialPercent: null,
+  });
+
+  const overflow = goldValuation(
+    goldCostBasis(
+      [
+        {
+          brand: "ANTAM",
+          weightUnits: 9_000_000_000_000_000,
+          openingCost: 1,
+        },
+        opening("UBS", 1, 2_000_000),
+      ],
+      [],
     ),
-  ).toThrow(RangeError);
+    references([
+      point("ANTAM", 9_000_000_000_000_000),
+      point("UBS", 2_100_000),
+    ]),
+    today,
+  );
+  expect(overflow.byBrand.get("ANTAM")).toMatchObject({
+    estimate: null,
+    estimateUnavailable: true,
+    potential: null,
+  });
+  expect(overflow.byBrand.get("UBS")?.estimate).toBe(2_100_000);
+  expect(overflow).toMatchObject({
+    coverage: "partial",
+    pricedBrandCount: 1,
+    estimateUnavailableBrands: ["ANTAM"],
+    totalEstimate: 2_100_000,
+    totalPotential: null,
+  });
 });

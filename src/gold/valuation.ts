@@ -20,6 +20,7 @@ export interface GoldBrandValuation {
   costBasis: number | null;
   averageCostPerGram: number | null;
   estimate: number | null;
+  estimateUnavailable: boolean;
   potential: number | null;
   potentialPercent: number | null;
   realizedGain: number | null;
@@ -40,6 +41,7 @@ export interface GoldValuation {
   heldBrandCount: number;
   pricedBrandCount: number;
   missingBrands: string[];
+  estimateUnavailableBrands: string[];
   coverage: GoldValuationCoverage;
   priceDateRange: { start: string; end: string } | null;
   datesMixed: boolean;
@@ -76,6 +78,7 @@ export function goldValuation(
   const byBrand = new Map<string, GoldBrandValuation>();
   const held: GoldBrandValuation[] = [];
   const missingBrands: string[] = [];
+  const estimateUnavailableBrands: string[] = [];
   let pricedBrandCount = 0;
   let hasOldPrice = false;
   let hasStalePrice = false;
@@ -86,10 +89,18 @@ export function goldValuation(
   )) {
     const heldPositive = cost.weightUnits > 0;
     const price = heldPositive ? (references.get(cost.brand) ?? null) : null;
-    const estimate =
-      heldPositive && price
-        ? goldTransactionAmount(cost.weightUnits, price.buybackPerGram)
-        : null;
+    let estimate: number | null = null;
+    let estimateUnavailable = false;
+    if (heldPositive && price) {
+      try {
+        estimate = goldTransactionAmount(
+          cost.weightUnits,
+          price.buybackPerGram,
+        );
+      } catch {
+        estimateUnavailable = true;
+      }
+    }
     const potential =
       estimate !== null && cost.costBasis !== null
         ? subtractRupiah(estimate, cost.costBasis)
@@ -100,6 +111,7 @@ export function goldValuation(
       costBasis: cost.costBasis,
       averageCostPerGram: cost.averageCostPerGram,
       estimate,
+      estimateUnavailable,
       potential,
       potentialPercent:
         potential !== null && cost.costBasis !== null
@@ -117,10 +129,14 @@ export function goldValuation(
       missingBrands.push(cost.brand);
       continue;
     }
-    pricedBrandCount++;
     if (price.publishedDate < today) hasOldPrice = true;
     if (row.priceStale) hasStalePrice = true;
     priceDates.push(price.publishedDate);
+    if (estimateUnavailable) {
+      estimateUnavailableBrands.push(cost.brand);
+      continue;
+    }
+    pricedBrandCount++;
   }
   const sortedDates = priceDates.toSorted();
   const priceStart = sortedDates[0] ?? null;
@@ -137,12 +153,18 @@ export function goldValuation(
     (row): row is GoldBrandValuation & { estimate: number } =>
       row.estimate !== null,
   );
-  const totalEstimate =
-    priced.length === 0 ? null : sumRupiah(priced.map((row) => row.estimate));
+  let totalEstimate: number | null = null;
+  if (priced.length > 0) {
+    try {
+      totalEstimate = sumRupiah(priced.map((row) => row.estimate));
+    } catch {
+      totalEstimate = null;
+    }
+  }
   const totalPotential =
-    coverage === "complete" &&
     totalEstimate !== null &&
-    costs.totalCostBasis !== null
+    costs.totalCostBasis !== null &&
+    priced.length === heldBrandCount
       ? subtractRupiah(totalEstimate, costs.totalCostBasis)
       : null;
   return {
@@ -163,6 +185,7 @@ export function goldValuation(
     heldBrandCount,
     pricedBrandCount,
     missingBrands,
+    estimateUnavailableBrands,
     coverage,
     priceDateRange:
       priceStart !== null && priceEnd !== null

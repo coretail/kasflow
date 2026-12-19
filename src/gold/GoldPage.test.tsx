@@ -395,6 +395,78 @@ it("shows the AC19 valuation and price panel, then the AC20 loss after a sale", 
   expect(screen.getAllByText("Rp6.800.000").length).toBeGreaterThan(0);
 });
 
+it("keeps grams, history and manual prices when one brand estimate is unavailable", () => {
+  state = {
+    status: "ready",
+    profile: profileWith(
+      [],
+      [
+        {
+          id: "a",
+          createdAt: "2026-12-01T03:00:00.000Z",
+          updatedAt: "2026-12-01T03:00:00.000Z",
+          revision: 1,
+          brand: "ANTAM",
+          weightUnits: 1,
+          openingCost: 1,
+        },
+        {
+          id: "u",
+          createdAt: "2026-12-01T03:00:00.000Z",
+          updatedAt: "2026-12-01T03:00:00.000Z",
+          revision: 1,
+          brand: "UBS",
+          weightUnits: 10_000,
+          openingCost: 2_000_000,
+        },
+      ],
+    ),
+  };
+  goldPriceState = readyPrices([
+    pricePoint("ANTAM", 2_000, "2026-12-17"),
+    pricePoint("UBS", 2_100_000, "2026-12-17"),
+  ]);
+  show();
+  expect(
+    screen.getByText("Estimasi parsial · 1 dari 2 merek"),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText(/Estimasi tidak tersedia: ANTAM/),
+  ).toBeInTheDocument();
+  expect(screen.getAllByText("Tidak tersedia").length).toBeGreaterThan(0);
+  expect(screen.getAllByText("Rp2.100.000").length).toBeGreaterThan(0);
+  expect(screen.getByRole("link", { name: "Beli emas" })).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Jual emas" })).toBeInTheDocument();
+  expect(
+    screen.getByRole("button", { name: "Isi harga manual" }),
+  ).toBeInTheDocument();
+  expect(screen.getByText("Riwayat emas")).toBeInTheDocument();
+  expect(
+    screen.queryByText("Saldo emas belum dapat dihitung"),
+  ).not.toBeInTheDocument();
+});
+
+it("keeps holdings and actions when the valuation itself cannot be computed", () => {
+  state = {
+    status: "ready",
+    profile: profileWith([goldBuy("b", "ANTAM", 10_000, 0)]),
+  };
+  show();
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "Valuasi emas belum dapat dihitung",
+  );
+  expect(screen.getAllByText("1,0000 g").length).toBeGreaterThan(0);
+  expect(screen.getByRole("link", { name: "Beli emas" })).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Jual emas" })).toBeInTheDocument();
+  expect(
+    screen.getByRole("button", { name: "Isi harga manual" }),
+  ).toBeInTheDocument();
+  expect(screen.getByText("Riwayat emas")).toBeInTheDocument();
+  expect(
+    screen.queryByText("Saldo emas belum dapat dihitung"),
+  ).not.toBeInTheDocument();
+});
+
 it("labels partial coverage, missing brands, and lets automatic replace manual on the same date", () => {
   state = {
     status: "ready",
@@ -489,10 +561,15 @@ it("masks weights, amounts and percentages in privacy mode", () => {
   );
   expect(screen.getAllByText("Berat disembunyikan").length).toBeGreaterThan(0);
   expect(
-    screen.getAllByText("Persentase disembunyikan").length,
+    screen.getAllByText("Hasil investasi disembunyikan").length,
   ).toBeGreaterThan(0);
   expect(screen.queryByText("Rp4.400.000")).not.toBeInTheDocument();
   expect(screen.queryByText("22,44%")).not.toBeInTheDocument();
+  expect(screen.queryByText(/^Laba /)).not.toBeInTheDocument();
+  expect(screen.queryByText(/^Rugi /)).not.toBeInTheDocument();
+  expect(
+    screen.getByRole("region", { name: "Kepemilikan emas" }).textContent,
+  ).not.toMatch(/[+−-]Rp/);
 });
 
 it("reports offline and failed price refresh states and keeps the manual action", () => {

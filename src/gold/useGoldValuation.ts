@@ -24,6 +24,12 @@ export function useGoldValuation(
     if (!profile?.settings) {
       return { holdings: undefined, valuation: undefined, priceState, today };
     }
+    let holdings: ReturnType<typeof goldBalances>;
+    try {
+      holdings = goldBalances(profile.goldOpenings, profile.transactions);
+    } catch {
+      return { holdings: null, valuation: null, priceState, today };
+    }
     try {
       const points =
         priceState.status === "ready" ? priceState.snapshot.points : [];
@@ -31,21 +37,17 @@ export function useGoldValuation(
         points,
         profile.goldManualPrices ?? [],
       );
-      return {
-        holdings: goldBalances(profile.goldOpenings, profile.transactions),
-        valuation: goldValuation(
-          goldCostBasis(
-            profile.goldOpenings,
-            profile.transactions.filter(isGoldRow),
-          ),
-          references,
-          today,
+      const valuation = goldValuation(
+        goldCostBasis(
+          profile.goldOpenings,
+          profile.transactions.filter(isGoldRow),
         ),
-        priceState,
+        references,
         today,
-      };
+      );
+      return { holdings, valuation, priceState, today };
     } catch {
-      return { holdings: null, valuation: null, priceState, today };
+      return { holdings, valuation: null, priceState, today };
     }
   }, [profile, priceState, today]);
 }

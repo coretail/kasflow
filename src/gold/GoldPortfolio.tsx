@@ -36,6 +36,15 @@ function GainResult({
   value: number | null;
   percent?: number | null;
 }) {
+  const { hideAmounts } = usePreferences();
+  if (hideAmounts) {
+    return (
+      <span className="nominal">
+        <span aria-hidden="true">••••</span>
+        <span className="sr-only">Hasil investasi disembunyikan</span>
+      </span>
+    );
+  }
   if (value === null) return <span>Belum diketahui</span>;
   const label = value > 0 ? "Laba" : value < 0 ? "Rugi" : "Laba/rugi";
   return (
@@ -88,6 +97,12 @@ export function GoldEstimateNote({
       {valuation.missingBrands.length > 0 && (
         <p>Belum tercakup: {valuation.missingBrands.join(", ")}.</p>
       )}
+      {valuation.estimateUnavailableBrands.length > 0 && (
+        <p>
+          Estimasi tidak tersedia:{" "}
+          {valuation.estimateUnavailableBrands.join(", ")}.
+        </p>
+      )}
       {dateText && <p>{dateText}</p>}
       {valuation.hasStalePrice && (
         <p>Harga kedaluwarsa; publikasi terakhir lebih dari tiga hari.</p>
@@ -119,7 +134,12 @@ export function GoldValuationSummary({
           <dt>Estimasi buyback</dt>
           <dd>
             {valuation.totalEstimate === null ? (
-              <span>Belum ada harga</span>
+              <span>
+                {valuation.pricedBrandCount > 0 ||
+                valuation.estimateUnavailableBrands.length > 0
+                  ? "Tidak tersedia"
+                  : "Belum ada harga"}
+              </span>
             ) : (
               <Nominal value={valuation.totalEstimate} />
             )}
@@ -205,7 +225,13 @@ function brandDetail(row: GoldBrandValuation) {
             {row.estimate !== null ? (
               <Nominal value={row.estimate} />
             ) : (
-              <span>{hasWeight ? "Belum ada harga" : "Tidak ada saldo"}</span>
+              <span>
+                {!hasWeight
+                  ? "Tidak ada saldo"
+                  : row.estimateUnavailable
+                    ? "Tidak tersedia"
+                    : "Belum ada harga"}
+              </span>
             )}
           </dd>
         </div>

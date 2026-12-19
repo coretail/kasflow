@@ -51,6 +51,29 @@ it("builds 30 Jakarta calendar days with gaps for missing publications", () => {
   });
 });
 
+it("keeps isolated 20 November, 14 December and 18 December points as gaps", () => {
+  const series = goldChartData(
+    [
+      point("ANTAM", "2026-11-20", 2_204_000),
+      point("ANTAM", "2026-12-14", 2_191_000),
+      point("ANTAM", "2026-12-18", 2_204_000),
+    ],
+    "ANTAM",
+    "2026-12-18",
+  );
+  expect(series.start).toBe("2026-11-19");
+  expect(series.pointCount).toBe(3);
+  expect(
+    series.data
+      .filter((row) => row.buybackPerGram !== null)
+      .map((row) => row.date),
+  ).toEqual(["2026-11-20", "2026-12-14", "2026-12-18"]);
+  expect(series.data.find((row) => row.date === "2026-11-21")).toMatchObject({
+    buybackPerGram: null,
+    sellPerGram: null,
+  });
+});
+
 it("crosses month and year boundaries using the Jakarta calendar", () => {
   const series = goldChartData(
     [point("ANTAM", "2026-01-01", 2_000_000)],

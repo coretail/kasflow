@@ -7,6 +7,7 @@ import {
   Tooltip,
   XAxis,
   YAxis,
+  type DotItemDotProps,
 } from "recharts";
 import { historyDate } from "../history/history";
 import Nominal from "../Nominal";
@@ -30,6 +31,30 @@ function shortLabel(date: string): string {
 
 function axisRupiah(value: number): string {
   return `Rp${millions.format(value / 1_000_000)} jt`;
+}
+
+function chartDot(fill: string) {
+  return function Dot({ cx, cy, value }: DotItemDotProps) {
+    if (
+      value === null ||
+      value === undefined ||
+      cx === undefined ||
+      cy === undefined
+    ) {
+      return <g />;
+    }
+    return (
+      <circle
+        className="gold-chart-dot"
+        cx={cx}
+        cy={cy}
+        r={3}
+        fill={fill}
+        stroke="var(--surface)"
+        strokeWidth={1.5}
+      />
+    );
+  };
 }
 
 interface TooltipEntry {
@@ -159,7 +184,7 @@ export default function GoldPriceChart({
                       stroke="var(--action)"
                       strokeWidth={2}
                       connectNulls={false}
-                      dot={series.pointCount === 1 ? { r: 4 } : false}
+                      dot={chartDot("var(--action)")}
                       isAnimationActive={false}
                     />
                     <Line
@@ -170,7 +195,7 @@ export default function GoldPriceChart({
                       strokeWidth={2}
                       strokeDasharray="6 4"
                       connectNulls={false}
-                      dot={series.pointCount === 1 ? { r: 4 } : false}
+                      dot={chartDot("var(--focus)")}
                       isAnimationActive={false}
                     />
                   </LineChart>

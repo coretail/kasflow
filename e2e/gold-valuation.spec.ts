@@ -96,6 +96,8 @@ test("AC19–AC20: shows the buyback estimate, accessible chart and offline stat
   await expect(chart.getByRole("table")).toContainText("18 Desember 2026");
   await expect(chart.getByRole("table")).toContainText("Rp2.204.000");
   await expect(chart.getByRole("table")).toContainText("—");
+  await expect(chart.locator("circle.gold-chart-dot")).toHaveCount(6);
+  await expect(chart.locator("circle.gold-chart-dot").first()).toBeVisible();
 
   await context.setOffline(true);
   await page.getByRole("button", { name: "Perbarui" }).click();
@@ -108,6 +110,9 @@ test("AC19–AC20: shows the buyback estimate, accessible chart and offline stat
     chart.getByText("Grafik dan tabel harga disembunyikan dalam mode privat."),
   ).toBeVisible();
   await expect(holdings).not.toContainText("Rp11.020.000");
+  await expect(holdings).toContainText("Hasil investasi disembunyikan");
+  await expect(holdings).not.toContainText("+Rp");
+  await expect(holdings).not.toContainText("-Rp");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
     390,
   );
