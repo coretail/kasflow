@@ -54,14 +54,18 @@ reportSummary(profile, period, today) => {
   - overflow nominal tagihan periode tidak menghilangkan kewajiban aktif dan saldo setelah kewajiban yang valid;
   - overflow kewajiban aktif tidak menghilangkan nominal/sisa tagihan periode yang valid;
   - pergantian periode dengan dan tanpa overflow mempertahankan seluruh nilai `today` yang valid.
-- `src/reports/report.scale.test.ts` memastikan agregasi 10.000 transaksi dan 1.000 kewajiban menghasilkan angka yang sama dan selesai di bawah 1 detik.
+- `src/reports/report.scale.test.ts` memastikan agregasi 10.000 transaksi dan 1.000 kewajiban menghasilkan angka yang sama dan selesai di bawah 1 detik; test yang sama memastikan `nextBillSummary` memakai satu ledger dan selesai di bawah 1 detik.
+- `src/reports/next-bill.test.ts` memeriksa cutoff `today` 2026-12-04 pada fixture PR-17 (kewajiban aktif Rp1.200.000, tagihan berikutnya Rp400.000 jatuh tempo 5 Desember 2026, bukan 5 Januari 2027), pengabaian kewajiban yang tercatat setelah hari ini, jadwal mendatang yang tetap tampil, prioritas tunggakan/tempo terdekat, dan fallback utang tanpa tempo.
+- `src/reports/DashboardPage.test.tsx` memeriksa cutoff yang sama lewat UI Beranda.
 - `scripts/report-benchmark.ts` mengukur 30 pengulangan setelah 3 pemanasan; jalankan dengan `npx jiti scripts/report-benchmark.ts`.
+- `scripts/next-bill-benchmark.ts` membandingkan perhitungan Tagihan berikutnya sebelum (indeks per kewajiban) dan sesudah (satu ledger + `asOf: today`) pada 10.000 transaksi dan 1.000 kewajiban, 30 pengulangan setelah 3 pemanasan; jalankan dengan `npx jiti scripts/next-bill-benchmark.ts`.
 
 ## Beranda dan laporan (PR-18)
 
 - `src/reports/DashboardPage.tsx` merender Beranda dari `reportSummary` tanpa menghitung ulang saldo, arus kas, tagihan, atau kategori di JSX. `src/reports/dashboard.ts` hanya memformat label periode, persentase, dan sumbu grafik.
 - Ringkasan di atas kontrol periode: saldo aktual, kewajiban aktif, saldo setelah kewajiban berlabel `simulasi`, total gram emas dengan estimasi buyback terpisah dari kas, dan tagihan berikutnya.
-- Tagihan berikutnya memakai `summarizeNextBill` (tunggakan lewat tempo lebih dahulu, lalu jatuh tempo terdekat, utang tanpa tempo, atau keadaan kosong) dengan tautan ke `/tagihan`; detail menautkan ke `/tagihan/:id`.
+- Tagihan berikutnya memakai `nextBillSummary` (tunggakan lewat tempo lebih dahulu, lalu jatuh tempo terdekat, utang tanpa tempo, atau keadaan kosong) dengan tautan ke `/tagihan`; detail menautkan ke `/tagihan/:id`.
+- `nextBillSummary` membangun `liabilityLedger` satu kali dan memakai `summarizeLiabilityFromLedger`/`allocatePaymentsFromLedger` dengan `asOf: today`, sehingga kewajiban dan pembayaran setelah hari ini diabaikan tanpa membuang jadwal mendatang dari kewajiban yang sudah tercatat. Hasilnya konsisten dengan cutoff `reportSummary`.
 - Emas memakai `useGoldValuation`, `GoldWeight`, dan `GoldEstimateNote` dari modul emas bersama: total gram tetap tampil saat valuasi gagal, cakupan parsial dan merek belum tercakup disebutkan, harga kosong dibedakan dari estimasi tidak tersedia, serta tanggal/rentang dan peringatan harga lama diwarisi dari komponen bersama. Tautan mengarah ke `/emas`.
 - Periode Mingguan, Bulanan (default), Tahunan, Sebelumnya, Berikutnya, dan Kini memakai `reportPeriod`/`moveReportPeriod` dan `useJakartaToday`, sehingga pergantian hari Jakarta dan aplikasi aktif kembali mengikuti periode terkini. Navigasi periode hanya mengubah laporan; saldo, kewajiban, emas, tagihan terdekat, dan maksimal lima peristiwa terbaru sesuai urutan Riwayat tidak berubah.
 - Laporan menampilkan uang masuk, uang keluar, arus bersih bertanda, pendapatan, belanja, pembiayaan masuk/keluar, investasi emas masuk/keluar, tagihan periode, sisa tagihan periode, serta kategori terbesar dahulu dengan nominal dan persentase. Teks “Belanja termasuk biaya transfer. Pembayaran tagihan ada di pembiayaan.” selalu tampil. Periode tanpa arus atau belanja menampilkan keadaan kosong.
@@ -88,6 +92,17 @@ Lingkungan: Windows, Node 24, profil sintetis 10.000 transaksi dan 1.000 kewajib
 | Setelah isolasi overflow P3 | 237,37 ms | 319,30 ms | 345,86 ms |
 
 Target spec p95 ganti periode ≤1 detik terpenuhi. Benchmark ini dijalankan di desktop, bukan verifikasi perangkat Android.
+
+### Benchmark Tagihan berikutnya
+
+Lingkungan dan fixture sama: Windows, Node 24.19.0, 10.000 transaksi, 1.000 kewajiban, 3 pemanasan, 30 pengulangan.
+
+| Tahap | Median | p95 | Maksimum |
+| --- | ---: | ---: | ---: |
+| Sebelum: `summarizeLiability` per kewajiban (indeks dibangun ulang, tanpa cutoff) | 1.815,30 ms | 1.894,18 ms | 1.965,04 ms |
+| Sesudah: `nextBillSummary` (satu `liabilityLedger`, `asOf: today`) | 6,04 ms | 14,30 ms | 16,23 ms |
+
+Angka sesudah mengukur perhitungan Tagihan berikutnya saja, terpisah dari `reportSummary`. Hasil kedua jalur konsisten untuk fixture skala (tidak ada tagihan aktif).
 
 ## Bukti yang masih tertunda
 

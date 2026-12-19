@@ -708,16 +708,23 @@ export function summarizeLiability(
   payments: readonly PaymentRow[],
   transactions: readonly Transaction[],
 ): LiabilitySummary {
-  const result = allocatePayments(
-    liability,
-    installments,
-    payments,
-    transactions,
-  );
+  const ledger = liabilityLedger(installments, payments, transactions);
+  return {
+    ...summarizeLiabilityFromLedger(liability, ledger),
+    loanIn: findLoanIn(transactions, liability.id),
+  };
+}
+
+/** Reuses one prebuilt ledger, applying only payments through `asOf`. */
+export function summarizeLiabilityFromLedger(
+  liability: Liability,
+  ledger: LiabilityLedger,
+  options: { asOf?: string } = {},
+): LiabilitySummary {
+  const result = allocatePaymentsFromLedger(liability, ledger, options);
   return {
     liability,
     installments: result.installments,
-    loanIn: findLoanIn(transactions, liability.id),
     paid: result.paidTotal,
     remaining: result.remaining,
     allocations: result.perInstallment.map(({ row, paid, remaining }) => ({

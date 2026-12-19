@@ -253,6 +253,23 @@ it("AC09 keeps December cash out, the January schedule, and today unchanged", ()
   expect(balance).toHaveTextContent("Rp600.000");
 });
 
+it("uses the report today cutoff for obligations and the next bill", () => {
+  today = "2026-12-04";
+  state = { status: "ready", profile: reportProfile({}, today) };
+  show();
+
+  const balance = screen.getByRole("region", { name: "Saldo aktual" });
+  expect(balance).toHaveTextContent("Rp6.500.000");
+  expect(balance).toHaveTextContent("Rp1.200.000");
+  expect(balance).toHaveTextContent("Rp5.300.000");
+
+  const nextBill = screen.getByRole("region", { name: "Tagihan berikutnya" });
+  expect(nextBill).toHaveTextContent("5 Desember 2026");
+  expect(nextBill).toHaveTextContent("Segera");
+  expect(nextBill).toHaveTextContent("Rp400.000");
+  expect(nextBill).not.toHaveTextContent("5 Januari 2027");
+});
+
 it("does not show fake zeros while loading and offers a retry after an error", () => {
   state = { status: "loading" };
   const view = show();

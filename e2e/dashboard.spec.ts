@@ -442,6 +442,34 @@ test("AC09: a January bill paid in December keeps December cash, January schedul
   await expect(balance).toContainText("Rp600.000");
 });
 
+test("P2: obligations and next bill use the today cutoff", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.install({ time: new Date("2026-12-04T03:00:00.000Z") });
+  await servePrices(page, []);
+  await seed(page, specStores());
+  await page.goto("/");
+
+  const balance = page.getByRole("region", { name: "Saldo aktual" });
+  await expect(balance).toContainText("Rp6.500.000");
+  await expect(balance).toContainText("Rp1.200.000");
+  await expect(balance).toContainText("Rp5.300.000");
+
+  const nextBill = page.getByRole("region", { name: "Tagihan berikutnya" });
+  await expect(nextBill).toContainText("5 Desember 2026");
+  await expect(nextBill).toContainText("Segera");
+  await expect(nextBill).toContainText("Rp400.000");
+  await expect(nextBill).not.toContainText("5 Januari 2027");
+
+  const report = page.getByRole("region", { name: "Laporan" });
+  await expect(report).toContainText("Desember 2026");
+  await expect(
+    metricValue(page, ".report-detail", "Pembiayaan keluar"),
+  ).toContainText("Rp0");
+  await expect(
+    metricValue(page, ".report-detail", "Sisa tagihan periode"),
+  ).toContainText("Rp400.000");
+});
+
 test("AC14: keyboard, focus tooltip, table, privacy, both themes, and four viewports", async ({
   page,
 }) => {

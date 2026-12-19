@@ -34,12 +34,7 @@ import {
   historyKinds,
   type HistoryEntry,
 } from "../history/history";
-import {
-  summarizeNextBill,
-  urgencyLabels,
-  type NextBill,
-} from "../liabilities/due-dates";
-import { summarizeLiability } from "../liabilities/liabilities";
+import { urgencyLabels, type NextBill } from "../liabilities/due-dates";
 import Nominal from "../Nominal";
 import PageTitle from "../PageTitle";
 import { usePreferences } from "../preferences/preferences";
@@ -51,6 +46,7 @@ import {
   periodKindLabels,
   periodLabel,
 } from "./dashboard";
+import { nextBillSummary } from "./next-bill";
 import {
   reportSummary,
   type ReportBucket,
@@ -700,17 +696,7 @@ export default function Dashboard() {
   const nextBill = useMemo<NextBillState | undefined>(() => {
     if (!profile) return undefined;
     try {
-      return summarizeNextBill(
-        profile.liabilities.map((liability) =>
-          summarizeLiability(
-            liability,
-            profile.installments,
-            profile.payments,
-            profile.transactions,
-          ),
-        ),
-        today,
-      );
+      return nextBillSummary(profile, today);
     } catch (error) {
       if (!(error instanceof RangeError)) throw error;
       return { kind: "unavailable" };
